@@ -1,9 +1,12 @@
 import { initializeApp, deleteApp, getApps, FirebaseApp } from 'firebase/app';
 import {
+  browserPopupRedirectResolver,
+  createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -143,7 +146,7 @@ export async function signInWithGoogleFirebase(
 
   if (useRedirect) {
     try {
-      await signInWithRedirect(ctx.auth, provider);
+      await signInWithRedirect(ctx.auth, provider, browserPopupRedirectResolver);
       return { ok: true, message: 'Weiterleitung zur Google-Anmeldung…' };
     } catch (redirErr: any) {
       return { ok: false, message: `Google-Weiterleitung fehlgeschlagen (${redirErr?.code || 'Fehler'}): ${redirErr?.message || ''}` };
@@ -151,7 +154,7 @@ export async function signInWithGoogleFirebase(
   }
 
   try {
-    const cred = await signInWithPopup(ctx.auth, provider);
+    const cred = await signInWithPopup(ctx.auth, provider, browserPopupRedirectResolver);
     const u = toCloudUser(cred.user);
     return {
       ok: true,
@@ -170,16 +173,66 @@ export async function signInWithGoogleFirebase(
     if (code === 'auth/popup-blocked') {
       return {
         ok: false,
-        message: 'Popup wurde vom Browser blockiert. Bitte Popups erlauben oder „Login per Weiterleitung“ nutzen.',
+        message: 'Popup wurde vom Browser blockiert. Bitte Popups erlauben oder E-Mail/Passwort-Login nutzen.',
       };
     }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       return {
         ok: false,
-        message: 'Anmeldefenster wurde geschlossen. Falls das Fenster einen Fehler zeigte, prüfe ob die aktuelle Domain in Firebase autorisiert ist oder nutze „Login per Weiterleitung“.',
+        message: 'Anmeldefenster wurde geschlossen. Hinweis: In macOS Dock-Apps & iPhone-PWAs trennt Apple Google-Popups in Safari („requested action is invalid“) – nutze dort den E-Mail/Passwort-Login unten (ohne Popup!).',
       };
     }
     return { ok: false, message: `Google-Login Fehler (${code || 'unbekannt'}): ${err?.message || 'Unbekannter Fehler'}` };
+  }
+}
+
+export async function signInWithEmailFirebase(
+  cfg: FirebaseConfig,
+  email: string,
+  password: string,
+  register = false
+): Promise<{ ok: boolean; user?: CloudUser; message: string }> {
+  const ctx = ensureFirebaseSync(cfg);
+  if (!ctx) {
+    return { ok: false, message: 'Firebase-Konfiguration fehlt.' };
+  }
+  const cleanEmail = email.trim();
+  if (!cleanEmail || password.length < 6) {
+    return { ok: false, message: 'Bitte gültige E-Mail und Passwort (mind. 6 Zeichen) eingeben.' };
+  }
+  try {
+    const cred = register
+      ? await createUserWithEmailAndPassword(ctx.auth, cleanEmail, password)
+      : await signInWithEmailAndPassword(ctx.auth, cleanEmail, password);
+    const u = toCloudUser(cred.user);
+    return {
+      ok: true,
+      user: u || undefined,
+      message: register
+        ? `Konto erstellt & angemeldet als ${u?.email}`
+        : `Angemeldet als ${u?.email}`,
+    };
+  } catch (err: any) {
+    const code = err?.code || '';
+    if (code === 'auth/operation-not-allowed') {
+      return {
+        ok: false,
+        message: 'Bitte in Firebase → Authentication → Anmeldemethode einmalig „E-Mail/Passwort“ aktivieren.',
+      };
+    }
+    if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      return {
+        ok: false,
+        message: 'E-Mail oder Passwort nicht gefunden. Falls du das E-Mail-Konto noch nicht angelegt hast, klicke einmal auf „Neu registrieren“.',
+      };
+    }
+    if (code === 'auth/email-already-in-use') {
+      return {
+        ok: false,
+        message: 'Diese E-Mail existiert bereits – bitte auf „Anmelden“ klicken.',
+      };
+    }
+    return { ok: false, message: `Anmeldung fehlgeschlagen (${code || 'Fehler'}): ${err?.message || ''}` };
   }
 }
 

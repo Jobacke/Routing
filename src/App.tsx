@@ -60,6 +60,7 @@ import {
   saveHomeLocationToCloud,
   saveLocalRoute,
   saveSettings,
+  signInWithEmailFirebase,
   signInWithGoogleFirebase,
   signOutFirebase,
   subscribeFirebaseAuth,
@@ -584,6 +585,21 @@ export const App: React.FC = () => {
     if (res.ok && res.user) {
       setCloudUser(res.user);
       const synced = await syncRoutesWithCloud(target, res.user);
+      setSavedRoutes(synced.routes);
+    }
+    return { ok: res.ok, message: res.message };
+  };
+
+  const handleEmailLogin = async (
+    email: string,
+    password: string,
+    register: boolean
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await signInWithEmailFirebase(settings.firebaseConfig, email, password, register);
+    showToast(res.message);
+    if (res.ok && res.user) {
+      setCloudUser(res.user);
+      const synced = await syncRoutesWithCloud(settings, res.user);
       setSavedRoutes(synced.routes);
     }
     return { ok: res.ok, message: res.message };
@@ -1440,6 +1456,7 @@ export const App: React.FC = () => {
             showToast(homeChanged && next.homeLocation ? 'Heimatadresse gespeichert' : 'Einstellungen gespeichert');
           }}
           onGoogleLogin={handleGoogleLogin}
+          onEmailLogin={handleEmailLogin}
           onGoogleLogout={handleGoogleLogout}
           onSyncNow={handleSyncCloud}
           onClose={() => setShowSettingsModal(false)}

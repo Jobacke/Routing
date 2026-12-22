@@ -14,6 +14,7 @@ interface SettingsModalProps {
   cloudUser: CloudUser | null;
   onSave: (next: AppSettings) => void;
   onGoogleLogin: (settingsOverride?: AppSettings, useRedirect?: boolean) => Promise<{ ok: boolean; message: string }>;
+  onEmailLogin: (email: string, password: string, register: boolean) => Promise<{ ok: boolean; message: string }>;
   onGoogleLogout: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onClose: () => void;
@@ -24,6 +25,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   cloudUser,
   onSave,
   onGoogleLogin,
+  onEmailLogin,
   onGoogleLogout,
   onSyncNow,
   onClose,
@@ -35,6 +37,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [copiedRules, setCopiedRules] = useState(false);
   const [authStatus, setAuthStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
 
   const [homeQuery, setHomeQuery] = useState('');
   const [homeResults, setHomeResults] = useState<GeoSearchResult[]>([]);
@@ -283,10 +289,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
                 <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
-                  Aktuelle Domain: <code>{window.location.hostname}</code> · Deine Routen liegen geschützt unter{' '}
-                  <code>users/&#123;uid&#125;/routes</code>. Stelle sicher, dass <code>{window.location.hostname}</code> in
-                  Firebase unter <strong>Authentication → Einstellungen → Autorisierte Domains</strong> eingetragen ist.
+                  Aktuelle Domain: <code>{window.location.hostname}</code> · Geschützt unter{' '}
+                  <code>users/&#123;uid&#125;/routes</code>.
+                  {isStandalone && (
+                    <div style={{ color: '#fdba74', marginTop: 4 }}>
+                      <strong>Hinweis (Dock-App / iPhone-PWA):</strong> Apple trennt Google-Login-Popups in ein externes
+                      Safari-Fenster. Nutze hier am besten den <strong>E-Mail/Passwort-Login</strong> direkt darunter (funktioniert
+                      100 % ohne Popup!).
+                    </div>
+                  )}
                 </div>
+
+                {!cloudUser && fbReady && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                      marginTop: 4,
+                      paddingTop: 10,
+                      borderTop: '1px solid rgba(148,163,184,0.18)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#e2e8f0' }}>
+                      Direkt-Login mit E-Mail &amp; Passwort (ohne Popup – ideal für Freizeit-Board App &amp; iPhone)
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <input
+                        className="input"
+                        type="email"
+                        placeholder="E-Mail-Adresse"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        type="password"
+                        placeholder="Passwort (mind. 6 Zeichen)"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        disabled={authBusy}
+                        onClick={async () => {
+                          setAuthBusy(true);
+                          setAuthStatus(null);
+                          const res = await onEmailLogin(loginEmail, loginPassword, false);
+                          setAuthStatus({ ok: res.ok, text: res.message });
+                          setAuthBusy(false);
+                        }}
+                      >
+                        Anmelden
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={authBusy}
+                        onClick={async () => {
+                          setAuthBusy(true);
+                          setAuthStatus(null);
+                          const res = await onEmailLogin(loginEmail, loginPassword, true);
+                          setAuthStatus({ ok: res.ok, text: res.message });
+                          setAuthBusy(false);
+                        }}
+                      >
+                        Neu registrieren
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Quick Paste Box */}
