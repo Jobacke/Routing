@@ -115,7 +115,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {/* Dateiformate */}
           <div className="card">
             <div className="card-title">Dateiformate herunterladen</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
               <button
                 className="btn btn-primary"
                 onClick={() => downloadRouteFormat('gpx', routeName, route, waypoints, hazards, prefs)}
@@ -134,29 +134,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               >
                 <Download size={14} /> TCX (Cues)
               </button>
-              <button
-                className="btn"
-                onClick={() => downloadRouteFormat('itn', routeName, route, waypoints, hazards, prefs)}
-              >
-                <Download size={14} /> ITN (TomTom)
-              </button>
-              <button
-                className="btn"
-                onClick={() => downloadRouteFormat('kml', routeName, route, waypoints, hazards, prefs)}
-              >
-                <Download size={14} /> KML
-              </button>
-              <button
-                className="btn"
-                onClick={() => downloadRouteFormat('geojson', routeName, route, waypoints, hazards, prefs)}
-              >
-                <Download size={14} /> GeoJSON
-              </button>
             </div>
             <div style={{ fontSize: 11.5, color: '#94a3b8', lineHeight: 1.45 }}>
               <strong>Tipp:</strong> <code>.fit</code> &amp; <code>.tcx</code> enthalten Abbiegehinweise für{' '}
-              <strong>Wahoo ELEMNT</strong> &amp; Garmin. <code>.gpx</code> &amp; <code>.itn</code> passen direkt für{' '}
-              <strong>TomTom Rider / Plan.TomTom.com</strong>, Calimoto &amp; BMW ConnectedRide.
+              <strong>Wahoo ELEMNT</strong>. <code>.gpx</code> passt direkt für{' '}
+              <strong>Plan.TomTom.com</strong>, TomTom Rider &amp; Calimoto.
             </div>
           </div>
 
