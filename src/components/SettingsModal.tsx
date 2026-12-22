@@ -13,7 +13,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   cloudUser: CloudUser | null;
   onSave: (next: AppSettings) => void;
-  onGoogleLogin: (settingsOverride?: AppSettings) => Promise<void>;
+  onGoogleLogin: (settingsOverride?: AppSettings, useRedirect?: boolean) => Promise<{ ok: boolean; message: string }>;
   onGoogleLogout: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onClose: () => void;
@@ -33,6 +33,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [pasteBox, setPasteBox] = useState('');
   const [pasteMsg, setPasteMsg] = useState<string | null>(null);
   const [copiedRules, setCopiedRules] = useState(false);
+  const [authStatus, setAuthStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
 
   const [homeQuery, setHomeQuery] = useState('');
   const [homeResults, setHomeResults] = useState<GeoSearchResult[]>([]);
@@ -228,23 +230,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <LogOut size={12} /> Abmelden
                     </button>
                   ) : (
-                    <button
-                      className="btn btn-sm btn-primary"
-                      disabled={!fbReady}
-                      onClick={async () => {
-                        onSave(draft);
-                        await onGoogleLogin(draft);
-                      }}
-                    >
-                      <LogIn size={12} /> Mit Google anmelden
-                    </button>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        disabled={!fbReady || authBusy}
+                        onClick={async () => {
+                          setAuthBusy(true);
+                          setAuthStatus(null);
+                          if (JSON.stringify(draft) !== JSON.stringify(settings)) {
+                            onSave(draft);
+                          }
+                          const res = await onGoogleLogin(draft, false);
+                          setAuthStatus({ ok: res.ok, text: res.message });
+                          setAuthBusy(false);
+                        }}
+                      >
+                        <LogIn size={12} /> {authBusy ? 'Anmeldung…' : 'Mit Google anmelden'}
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        disabled={!fbReady || authBusy}
+                        title="Alternative für Safari / iPhone Web-App falls Popup nicht klappt"
+                        onClick={async () => {
+                          setAuthBusy(true);
+                          setAuthStatus(null);
+                          if (JSON.stringify(draft) !== JSON.stringify(settings)) {
+                            onSave(draft);
+                          }
+                          const res = await onGoogleLogin(draft, true);
+                          setAuthStatus({ ok: res.ok, text: res.message });
+                          setAuthBusy(false);
+                        }}
+                      >
+                        Weiterleitung
+                      </button>
+                    </div>
                   )}
                 </div>
+                {authStatus && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      lineHeight: 1.45,
+                      background: authStatus.ok ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.16)',
+                      border: `1px solid ${authStatus.ok ? 'rgba(34,197,94,0.4)' : 'rgba(239,68,68,0.45)'}`,
+                      color: authStatus.ok ? '#86efac' : '#fca5a5',
+                    }}
+                  >
+                    {authStatus.text}
+                  </div>
+                )}
                 <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
-                  Deine Routen liegen in Firestore unter <code>users/&#123;uid&#125;/routes</code> und sind durch deinen
-                  Google-Login geschützt. Denke daran, in der Firebase Console unter{' '}
-                  <strong>Authentication → Settings → Authorized domains</strong> die Domain{' '}
-                  <code>routing.vjbackhaus.de</code> einzutragen.
+                  Aktuelle Domain: <code>{window.location.hostname}</code> · Deine Routen liegen geschützt unter{' '}
+                  <code>users/&#123;uid&#125;/routes</code>. Stelle sicher, dass <code>{window.location.hostname}</code> in
+                  Firebase unter <strong>Authentication → Einstellungen → Autorisierte Domains</strong> eingetragen ist.
                 </div>
               </div>
 

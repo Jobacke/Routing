@@ -574,15 +574,19 @@ export const App: React.FC = () => {
     setSidebarTab('plan');
   };
 
-  const handleGoogleLogin = async (overrideSettings?: AppSettings) => {
+  const handleGoogleLogin = async (
+    overrideSettings?: AppSettings,
+    useRedirect = false
+  ): Promise<{ ok: boolean; message: string }> => {
     const target = overrideSettings || settings;
-    const res = await signInWithGoogleFirebase(target.firebaseConfig);
+    const res = await signInWithGoogleFirebase(target.firebaseConfig, useRedirect);
     showToast(res.message);
     if (res.ok && res.user) {
       setCloudUser(res.user);
       const synced = await syncRoutesWithCloud(target, res.user);
       setSavedRoutes(synced.routes);
     }
+    return { ok: res.ok, message: res.message };
   };
 
   const handleGoogleLogout = async () => {

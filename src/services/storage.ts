@@ -130,7 +130,8 @@ export async function subscribeFirebaseAuth(
 }
 
 export async function signInWithGoogleFirebase(
-  cfg: FirebaseConfig
+  cfg: FirebaseConfig,
+  useRedirect = false
 ): Promise<{ ok: boolean; user?: CloudUser; message: string }> {
   // Synchronous init so Safari treats signInWithPopup as a direct user gesture
   const ctx = ensureFirebaseSync(cfg);
@@ -139,6 +140,15 @@ export async function signInWithGoogleFirebase(
   }
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
+
+  if (useRedirect) {
+    try {
+      await signInWithRedirect(ctx.auth, provider);
+      return { ok: true, message: 'Weiterleitung zur Google-Anmeldung…' };
+    } catch (redirErr: any) {
+      return { ok: false, message: `Google-Weiterleitung fehlgeschlagen (${redirErr?.code || 'Fehler'}): ${redirErr?.message || ''}` };
+    }
+  }
 
   try {
     const cred = await signInWithPopup(ctx.auth, provider);
@@ -150,21 +160,26 @@ export async function signInWithGoogleFirebase(
     };
   } catch (err: any) {
     const code = err?.code || '';
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-      try {
-        await signInWithRedirect(ctx.auth, provider);
-        return { ok: true, message: 'Weiterleitung zur Google-Anmeldung…' };
-      } catch (redirErr: any) {
-        return { ok: false, message: `Google-Login fehlgeschlagen: ${redirErr?.message || code}` };
-      }
-    }
+    const host = window.location.hostname;
     if (code === 'auth/unauthorized-domain') {
       return {
         ok: false,
-        message: 'Domain nicht autorisiert: Bitte aktuelle Domain in Firebase → Authentication → Einstellungen → Autorisierte Domains hinzufügen.',
+        message: `Domain „${host}“ ist in Firebase noch nicht autorisiert! Bitte in der Firebase Console → Authentication → Einstellungen → Autorisierte Domains genau „${host}“ hinzufügen.`,
       };
     }
-    return { ok: false, message: `Google-Login fehlgeschlagen: ${err?.message || code}` };
+    if (code === 'auth/popup-blocked') {
+      return {
+        ok: false,
+        message: 'Popup wurde vom Browser blockiert. Bitte Popups erlauben oder „Login per Weiterleitung“ nutzen.',
+      };
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return {
+        ok: false,
+        message: 'Anmeldefenster wurde geschlossen. Falls das Fenster einen Fehler zeigte, prüfe ob die aktuelle Domain in Firebase autorisiert ist oder nutze „Login per Weiterleitung“.',
+      };
+    }
+    return { ok: false, message: `Google-Login Fehler (${code || 'unbekannt'}): ${err?.message || 'Unbekannter Fehler'}` };
   }
 }
 
