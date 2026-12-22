@@ -16,15 +16,20 @@ function sanitizeFilename(name: string): string {
     .slice(0, 64) || 'ApexRoute';
 }
 
-export function isMacWKWebView(): boolean {
+export function isMacFreizeitWebApp(): boolean {
   const ua = navigator.userAgent || '';
   const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
   if (isIOS || !/Macintosh/i.test(ua)) return false;
-  // Real desktop Safari includes "Version/XX.X Safari/"; Chrome/Firefox/Edge include their tokens.
-  // Native macOS WKWebView apps (e.g. Freizeit-Board.app) omit "Version/" and cannot handle blob: downloads.
-  const isKnownBrowser = /Chrome|Chromium|Firefox|Edg|OPR|Version\/\d+/i.test(ua);
+  // Already in Safari handoff (?dl=...) -> perform real download!
+  if (window.location.search.includes('dl=')) return false;
+  // Chrome / Edge support showSaveFilePicker and native blob downloads
+  if (typeof (window as any).showSaveFilePicker === 'function') return false;
+  // Inside Freizeit-Board.app (freizeit.vjbackhaus.de/routing/) or standalone macOS WKWebView,
+  // blob: downloads trigger macOS Finder's "no app for blob:" error!
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
-  return !isKnownBrowser || isStandalone;
+  const hasWebKitHandlers = Boolean((window as any).webkit?.messageHandlers);
+  const inFreizeitSubpath = window.location.pathname.includes('/routing');
+  return isStandalone || hasWebKitHandlers || inFreizeitSubpath;
 }
 
 export async function triggerFileDownload(blob: Blob, filename: string): Promise<void> {
@@ -392,12 +397,13 @@ export function downloadRouteFormat(
   hazards: RouteHazard[],
   prefs?: RoutePreferences
 ): void {
-  // Inside native macOS WKWebView (Freizeit-Board.app), blob: downloads fail with a Finder error.
-  // Hand off cleanly to Safari with ?dl=<format>#route=... which downloads the file straight into ~/Downloads!
-  if (isMacWKWebView() && prefs) {
+  // Inside native macOS Freizeit-Board.app WKWebView, blob: downloads fail with a Finder error.
+  // Hand off cleanly to https://routing.vjbackhaus.de/?dl=<format>#route=... so macOS opens real Safari
+  // (cross-origin guaranteed!) and saves the file directly into ~/Downloads!
+  if (isMacFreizeitWebApp() && prefs) {
     const shareUrl = buildShareableRouteUrl(routeName, waypoints, prefs);
-    const [basePart, hashPart] = shareUrl.split('#');
-    const handoffUrl = `${basePart}?dl=${format}#${hashPart || ''}`;
+    const hashPart = shareUrl.split('#')[1] || '';
+    const handoffUrl = `https://routing.vjbackhaus.de/?dl=${format}#${hashPart}`;
     window.open(handoffUrl, '_blank', 'noopener,noreferrer');
     return;
   }
