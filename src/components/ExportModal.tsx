@@ -13,7 +13,6 @@ import {
   buildShareableRouteUrl,
   buildTomTomPlanUrl,
   buildWahooOAuthUrl,
-  buildWazeUrl,
   downloadRouteFormat,
   pushRouteToWahooCloud,
 } from '../services/exporters';
@@ -253,15 +252,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               >
                 <Download size={14} /> GPX laden &amp; TomTom öffnen
               </button>
-              <a
-                className="btn"
-                href={buildWazeUrl(waypoints)}
-                target="_blank"
-                rel="noreferrer"
-                style={{ textDecoration: 'none' }}
-              >
-                <ExternalLink size={14} /> Waze (Ziel-Navi)
-              </a>
               <a
                 className="btn"
                 href={buildGoogleMapsUrl(waypoints, prefs.mode)}

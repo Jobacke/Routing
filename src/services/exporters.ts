@@ -451,21 +451,18 @@ export function buildGoogleMapsUrl(waypoints: Waypoint[], mode: RoutePreferences
 export function buildAppleMapsUrl(waypoints: Waypoint[], mode: RoutePreferences['mode']): string {
   if (waypoints.length < 2) return 'https://maps.apple.com/';
   const saddr = `${waypoints[0].lat.toFixed(6)},${waypoints[0].lng.toFixed(6)}`;
-  const daddr = `${waypoints[waypoints.length - 1].lat.toFixed(6)},${waypoints[waypoints.length - 1].lng.toFixed(6)}`;
+  const stops = waypoints
+    .slice(1)
+    .map((w) => `${w.lat.toFixed(6)},${w.lng.toFixed(6)}`)
+    .join('+to:');
   const dirflg = mode === 'roadbike' ? 'b' : 'd';
-  return `https://maps.apple.com/?saddr=${saddr}&daddr=${daddr}&dirflg=${dirflg}`;
+  return `https://maps.apple.com/?saddr=${saddr}&daddr=${stops}&dirflg=${dirflg}`;
 }
 
 export function buildTomTomPlanUrl(waypoints: Waypoint[]): string {
   if (waypoints.length === 0) return 'https://plan.tomtom.com/de';
   const focus = waypoints[Math.floor(waypoints.length / 2)];
   return `https://plan.tomtom.com/de?p=${focus.lat.toFixed(5)},${focus.lng.toFixed(5)},11z`;
-}
-
-export function buildWazeUrl(waypoints: Waypoint[]): string {
-  if (waypoints.length === 0) return 'https://waze.com/ul';
-  const dest = waypoints[waypoints.length - 1];
-  return `https://waze.com/ul?ll=${dest.lat.toFixed(6)},${dest.lng.toFixed(6)}&navigate=yes`;
 }
 
 /**
