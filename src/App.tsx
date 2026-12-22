@@ -726,6 +726,15 @@ export const App: React.FC = () => {
 
   const currentSubProfiles = useMemo(() => SUB_PROFILES.filter((p) => p.mode === mode), [mode]);
   const cloudConfigured = isFirebaseConfigured(settings.firebaseConfig);
+  const isNearHome = (wp?: Waypoint) =>
+    Boolean(
+      wp &&
+        settings.homeLocation &&
+        Math.abs(wp.lat - settings.homeLocation.lat) < 0.0006 &&
+        Math.abs(wp.lng - settings.homeLocation.lng) < 0.0006
+    );
+  const homeIsStart = isNearHome(waypoints[0]);
+  const homeIsEnd = isNearHome(waypoints[waypoints.length - 1]);
 
   return (
     <div className="app-shell">
@@ -997,26 +1006,33 @@ export const App: React.FC = () => {
                       ))}
 
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-                        {settings.homeLocation ? (
-                          <>
-                            <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('start')} title="Heimatadresse als Start setzen">
-                              <Home size={12} /> Start
-                            </button>
-                            <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('end')} title="Heimatadresse als Ziel anhängen">
-                              <Home size={12} /> Ziel
-                            </button>
-                          </>
-                        ) : (
+                        {!settings.homeLocation && (
                           <button className="btn btn-sm" onClick={() => setShowSettingsModal(true)}>
                             <Home size={12} /> Heimatadresse festlegen
                           </button>
                         )}
-                        <button className="btn btn-sm" onClick={reverseRoute} disabled={waypoints.length < 2}>
-                          <ArrowUpDown size={12} /> Umkehren
-                        </button>
-                        <button className="btn btn-sm" onClick={makeRoundTrip} disabled={waypoints.length < 2}>
-                          <RotateCcw size={12} /> Rundtour
-                        </button>
+                        {settings.homeLocation && !homeIsStart && (
+                          <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('start')} title="Heimatadresse als Start setzen">
+                            <Home size={12} /> Ab Zuhause
+                          </button>
+                        )}
+                        {settings.homeLocation && !homeIsStart && !homeIsEnd && waypoints.length >= 1 && (
+                          <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('end')} title="Route nach Hause führen">
+                            <Home size={12} /> Nach Hause
+                          </button>
+                        )}
+                        {waypoints.length >= 2 && (
+                          <>
+                            <button className="btn btn-sm" onClick={reverseRoute}>
+                              <ArrowUpDown size={12} /> Umkehren
+                            </button>
+                            {!isNearHome(waypoints[waypoints.length - 1]) || !homeIsStart ? (
+                              <button className="btn btn-sm" onClick={makeRoundTrip}>
+                                <RotateCcw size={12} /> Rundtour
+                              </button>
+                            ) : null}
+                          </>
+                        )}
                         <button className="btn btn-sm btn-danger" onClick={resetWaypointsWithHome}>
                           <Trash2 size={12} /> Leeren
                         </button>
