@@ -1,0 +1,17 @@
+{
+  "name": "ApexRoute – Präzise Routenplanung",
+  "short_name": "ApexRoute",
+  "description": "Routenplanung für Rennrad, Motorrad & Auto mit Baustellen, Sperrungen, GPX/TCX/FIT Export & Wahoo ELEMNT Sync.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
