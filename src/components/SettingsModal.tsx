@@ -181,7 +181,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           key={item.id}
                           className="search-item"
                           onClick={() => {
-                            const fullLabel = item.sublabel ? `${item.label}, ${item.sublabel.split(',')[0]}` : item.label;
+                            const subFirst = item.sublabel
+                              ? item.sublabel
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .find((s) => s && s.toLowerCase() !== item.label.trim().toLowerCase())
+                              : '';
+                            const fullLabel = subFirst ? `${item.label}, ${subFirst}` : item.label;
                             setDraft({
                               ...draft,
                               homeLocation: {

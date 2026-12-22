@@ -298,6 +298,21 @@ export async function deleteLocalRoute(id: string): Promise<void> {
   });
 }
 
+function cleanHomeLocation(hl: HomeLocation | null | undefined): HomeLocation | null {
+  if (!hl) return null;
+  const parts = String(hl.label || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const unique: string[] = [];
+  for (const p of parts) {
+    if (!unique.some((u) => u.toLowerCase() === p.toLowerCase())) {
+      unique.push(p);
+    }
+  }
+  return { ...hl, label: unique.join(', ') || hl.label };
+}
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
@@ -308,6 +323,7 @@ export function loadSettings(): AppSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      homeLocation: cleanHomeLocation(parsed.homeLocation),
       firebaseConfig: {
         apiKey: savedFb.apiKey?.trim() ? savedFb.apiKey : defFb.apiKey,
         authDomain: savedFb.authDomain?.trim() ? savedFb.authDomain : defFb.authDomain,

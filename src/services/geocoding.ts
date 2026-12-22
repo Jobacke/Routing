@@ -50,16 +50,15 @@ export async function searchPlaces(query: string, biasLat?: number, biasLng?: nu
       return features.map((f: any, idx: number) => {
         const props = f.properties || {};
         const [lng, lat] = f.geometry.coordinates;
+        const streetLine = [props.street, props.housenumber].filter(Boolean).join(' ');
         const primary =
           props.name ||
-          [props.street, props.housenumber].filter(Boolean).join(' ') ||
+          streetLine ||
           props.city ||
           props.county ||
           'Ort';
         const subParts = [
-          props.street && props.name !== props.street
-            ? [props.street, props.housenumber].filter(Boolean).join(' ')
-            : null,
+          streetLine && primary.toLowerCase() !== streetLine.toLowerCase() ? streetLine : null,
           [props.postcode, props.city || props.town || props.village].filter(Boolean).join(' '),
           props.state,
           props.country,
