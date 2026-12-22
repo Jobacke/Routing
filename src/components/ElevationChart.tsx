@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ComputedRoute, RoutePoint, VehicleMode } from '../types';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -25,6 +25,10 @@ function gradeColor(g: number): string {
 export const ElevationChart: React.FC<ElevationChartProps> = ({ route, mode, onHoverPoint }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHoverIdx(null);
+  }, [route]);
 
   const sampled = useMemo(() => {
     const pts = route.points;

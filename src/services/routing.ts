@@ -38,6 +38,80 @@ function angleDiff(a: number, b: number): number {
   return d;
 }
 
+/**
+ * Ensures 3D elevation data is present on every route.
+ * If the routing engine (e.g. OSRM fallback) returned 2D/flat coordinates,
+ * fetches real DEM elevations via Open-Meteo Elevation API (free, no key) and interpolates smoothly.
+ */
+async function ensureElevationCoords(
+  rawCoords: Array<[number, number, number?]>
+): Promise<Array<[number, number, number?]>> {
+  if (rawCoords.length < 2) return rawCoords;
+
+  let minE = Infinity;
+  let maxE = -Infinity;
+  let validCount = 0;
+  for (const c of rawCoords) {
+    const e = Number(c[2]);
+    if (c[2] !== undefined && c[2] !== null && !Number.isNaN(e) && e !== 0) {
+      validCount++;
+      if (e < minE) minE = e;
+      if (e > maxE) maxE = e;
+    }
+  }
+
+  // Already has real 3D elevation data (e.g. from BRouter or ORS)
+  if (validCount >= Math.min(3, rawCoords.length) && maxE - minE >= 0.5) {
+    return rawCoords.map((c) => [c[0], c[1], Number(c[2]) || minE]);
+  }
+
+  // Sample up to 90 evenly spaced indices along the route for a single fast Open-Meteo request
+  const maxSamples = Math.min(90, rawCoords.length);
+  const sampleIndices: number[] = [];
+  for (let i = 0; i < maxSamples; i++) {
+    const idx = Math.min(rawCoords.length - 1, Math.round((i / Math.max(1, maxSamples - 1)) * (rawCoords.length - 1)));
+    if (sampleIndices[sampleIndices.length - 1] !== idx) {
+      sampleIndices.push(idx);
+    }
+  }
+
+  try {
+    const lats = sampleIndices.map((idx) => rawCoords[idx][1].toFixed(5)).join(',');
+    const lngs = sampleIndices.map((idx) => rawCoords[idx][0].toFixed(5)).join(',');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(
+        `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lngs}`,
+        { signal: controller.signal }
+      );
+      if (!res.ok) return rawCoords;
+      const data = await res.json();
+      const eles: number[] = Array.isArray(data.elevation) ? data.elevation : [];
+      if (eles.length !== sampleIndices.length) return rawCoords;
+
+      // Linearly interpolate elevations for all intermediate coordinates
+      const enriched: Array<[number, number, number?]> = rawCoords.map((c) => [c[0], c[1], 0]);
+      for (let s = 0; s < sampleIndices.length - 1; s++) {
+        const iStart = sampleIndices[s];
+        const iEnd = sampleIndices[s + 1];
+        const eStart = Number(eles[s]) || 0;
+        const eEnd = Number(eles[s + 1]) || eStart;
+        const span = Math.max(1, iEnd - iStart);
+        for (let i = iStart; i <= iEnd; i++) {
+          const frac = (i - iStart) / span;
+          enriched[i][2] = eStart + (eEnd - eStart) * frac;
+        }
+      }
+      return enriched;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return rawCoords;
+  }
+}
+
 function analyzePoints(
   rawCoords: Array<[number, number, number?]>, // [lng, lat, ele?]
   prefs: RoutePreferences,
@@ -341,7 +415,8 @@ async function routeWithBRouter(
     const engineDuration = props['total-time'] ? Number(props['total-time']) : undefined;
     const surfaceStats = parseBRouterSurfaceStats(props.messages);
 
-    const analyzed = analyzePoints(coords, prefs, engineDuration, surfaceStats);
+    const coords3d = await ensureElevationCoords(coords);
+    const analyzed = analyzePoints(coords3d, prefs, engineDuration, surfaceStats);
     const instructions = generateSyntheticInstructions(analyzed.points, waypoints);
 
     return {
@@ -421,7 +496,8 @@ async function routeWithORS(
   if (coords.length < 2) throw new Error('ORS hat keine Route zurückgegeben.');
 
   const summary = feature.properties?.summary || {};
-  const analyzed = analyzePoints(coords, prefs, summary.duration);
+  const coords3d = await ensureElevationCoords(coords);
+  const analyzed = analyzePoints(coords3d, prefs, summary.duration);
 
   const instructions: TurnInstruction[] = [];
   const segments = feature.properties?.segments || [];
@@ -469,7 +545,8 @@ async function routeWithOSRM(waypoints: Waypoint[], prefs: RoutePreferences): Pr
     c[1],
     0,
   ]);
-  const analyzed = analyzePoints(rawCoords, prefs, route.duration);
+  const coords3d = await ensureElevationCoords(rawCoords);
+  const analyzed = analyzePoints(coords3d, prefs, route.duration);
   const instructions = generateSyntheticInstructions(analyzed.points, waypoints);
 
   return {
