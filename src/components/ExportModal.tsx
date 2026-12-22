@@ -11,7 +11,6 @@ import {
   buildAppleMapsUrl,
   buildGoogleMapsUrl,
   buildShareableRouteUrl,
-  buildTomTomPlanUrl,
   buildWahooOAuthUrl,
   downloadRouteFormat,
   pushRouteToWahooCloud,
@@ -222,18 +221,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="card">
             <div className="card-title">Direkt in Navigations-Apps öffnen</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  downloadRouteFormat('gpx', routeName, route, waypoints, hazards, prefs);
-                  setTimeout(() => {
-                    window.open(buildTomTomPlanUrl(waypoints), '_blank', 'noopener,noreferrer');
-                  }, 350);
-                }}
-                title="Lädt die GPX-Datei herunter und öffnet direkt Plan.TomTom.com zum Reinziehen"
-              >
-                <Download size={14} /> GPX laden &amp; TomTom öffnen
-              </button>
               <a
                 className="btn"
                 href={buildGoogleMapsUrl(waypoints, prefs.mode)}
@@ -252,11 +239,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               >
                 <ExternalLink size={14} /> Apple Maps
               </a>
-            </div>
-            <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.45 }}>
-              <strong>TomTom</strong> erlaubt leider keine direkte Routenübergabe per URL – der Button lädt daher deine{' '}
-              <code>.gpx</code>-Datei herunter und öffnet <em>Plan.TomTom.com</em> direkt daneben (dort über{' '}
-              <em>Meine Elemente → Routen → GPX importieren</em> reinziehen).
             </div>
           </div>
         </div>
