@@ -595,6 +595,36 @@ export const App: React.FC = () => {
     showToast('Abgemeldet');
   };
 
+  const handleCheckForUpdate = async () => {
+    try {
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) {
+        showToast(`Version ${APP_VERSION} (Update-Prüfung nicht erreichbar)`);
+        return;
+      }
+      const data = await res.json();
+      const latest = String(data.version || '').startsWith('v') ? String(data.version) : `v${data.version}`;
+      if (latest && latest !== APP_VERSION) {
+        showToast(`Neue Version ${latest} gefunden – wird geladen…`);
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update().catch(() => {})));
+        }
+        setTimeout(() => {
+          window.location.reload();
+        }, 450);
+      } else {
+        showToast(`ApexRoute ${APP_VERSION} ist bereits aktuell`);
+      }
+    } catch {
+      showToast(`Version ${APP_VERSION} (offline)`);
+    }
+  };
+
   const handleSyncCloud = async () => {
     setSyncBusy(true);
     const res = await syncRoutesWithCloud(settings, cloudUser);
@@ -664,10 +694,10 @@ export const App: React.FC = () => {
             <a
               href="../"
               className="btn btn-sm"
-              style={{ textDecoration: 'none', padding: '5px 8px' }}
+              style={{ textDecoration: 'none', padding: '5px 9px' }}
               title="Zurück zum Freizeit-Board"
             >
-              ← Board
+              ← Freizeit-Board
             </a>
           )}
           <button className="btn btn-icon mobile-menu-btn" onClick={() => setSidebarOpen((o) => !o)} aria-label="Menü">
@@ -679,7 +709,15 @@ export const App: React.FC = () => {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="brand-title">{APP_NAME}</span>
-              <span className="version-pill">{APP_VERSION}</span>
+              <button
+                type="button"
+                className="version-pill"
+                style={{ cursor: 'pointer' }}
+                onClick={handleCheckForUpdate}
+                title="Klicken zum Prüfen & Laden neuer Versionen"
+              >
+                {APP_VERSION}
+              </button>
             </div>
           </div>
         </div>
