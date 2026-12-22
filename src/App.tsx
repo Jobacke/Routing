@@ -174,9 +174,19 @@ export const App: React.FC = () => {
     document.documentElement.style.setProperty('--accent', accent);
   }, [mode]);
 
-  // Initial load: local saved routes, optional cloud sync, and shared URL hash
+  // Initial load: local saved routes, optional ?mode= deep-link, and shared URL hash
   useEffect(() => {
     getAllLocalRoutes().then((list) => setSavedRoutes(list));
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const modeParam = urlParams.get('mode');
+    if (modeParam === 'roadbike' || modeParam === 'motorcycle' || modeParam === 'car') {
+      setMode(modeParam);
+      setPrefs(DEFAULT_PREFERENCES[modeParam]);
+      if (modeParam === 'roadbike') setMapLayer('cyclosm');
+      else if (modeParam === 'motorcycle') setMapLayer('topo');
+      else setMapLayer('osm');
+    }
 
     const parsed = parseShareableRouteHash(window.location.hash);
     if (parsed) {
@@ -572,11 +582,21 @@ export const App: React.FC = () => {
       {/* Top Bar */}
       <header className="topbar">
         <div className="brand">
+          {window.location.pathname.includes('/routing') && (
+            <a
+              href="../"
+              className="btn btn-sm"
+              style={{ textDecoration: 'none', padding: '5px 8px' }}
+              title="Zurück zum Freizeit-Board"
+            >
+              ← Board
+            </a>
+          )}
           <button className="btn btn-icon mobile-menu-btn" onClick={() => setSidebarOpen((o) => !o)} aria-label="Menü">
             <Menu size={16} />
           </button>
           <div className="brand-logo" style={{ padding: 0, overflow: 'hidden', background: '#181c22' }}>
-            <img src="/icons/icon-192.png" alt="ApexRoute" style={{ width: 30, height: 30, display: 'block' }} />
+            <img src="./icons/icon-192.png" alt="ApexRoute" style={{ width: 30, height: 30, display: 'block' }} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
