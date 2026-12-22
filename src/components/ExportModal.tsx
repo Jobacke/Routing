@@ -241,15 +241,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="card">
             <div className="card-title">Direkt in Navigations-Apps öffnen</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <a
-                className="btn"
-                href={buildTomTomPlanUrl(waypoints)}
-                target="_blank"
-                rel="noreferrer"
-                style={{ textDecoration: 'none' }}
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  downloadRouteFormat('gpx', routeName, route, waypoints, hazards);
+                  window.open(buildTomTomPlanUrl(waypoints), '_blank', 'noopener,noreferrer');
+                }}
+                title="Lädt die GPX-Datei herunter und öffnet direkt Plan.TomTom.com zum Reinziehen"
               >
-                <ExternalLink size={14} /> Plan.TomTom.com
-              </a>
+                <Download size={14} /> GPX laden &amp; TomTom öffnen
+              </button>
               <a
                 className="btn"
                 href={buildWazeUrl(waypoints)}
@@ -278,9 +279,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <ExternalLink size={14} /> Apple Maps
               </a>
             </div>
-            <div style={{ fontSize: 11, color: '#94a3b8' }}>
-              Für <strong>TomTom</strong> einfach oben <code>GPX 1.1</code> oder <code>ITN (TomTom)</code> laden und in{' '}
-              <em>Plan.TomTom.com</em> importieren. <strong>Waze</strong> startet direkt mit dem Zielpunkt.
+            <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.45 }}>
+              <strong>TomTom</strong> erlaubt leider keine direkte Routenübergabe per URL – der Button lädt daher deine{' '}
+              <code>.gpx</code>-Datei herunter und öffnet <em>Plan.TomTom.com</em> direkt daneben (dort über{' '}
+              <em>Meine Elemente → Routen → GPX importieren</em> reinziehen).
             </div>
           </div>
         </div>
