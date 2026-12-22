@@ -202,9 +202,10 @@ export const App: React.FC = () => {
       const initialSettings = loadSettings();
       if (initialSettings.homeLocation && initialSettings.autoStartAtHome) {
         const hl = initialSettings.homeLocation;
+        const wpId = `wp-home-${Date.now()}`;
         setWaypoints([
           {
-            id: `wp-home-${Date.now()}`,
+            id: wpId,
             lat: hl.lat,
             lng: hl.lng,
             label: `🏠 ${hl.label}`,
@@ -212,6 +213,24 @@ export const App: React.FC = () => {
           },
         ]);
         setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+
+        // If previously saved home address has no city yet (no comma), enrich it once via reverse geocoding
+        if (!hl.label.includes(',')) {
+          reverseGeocode(hl.lat, hl.lng).then((resolved) => {
+            if (resolved && resolved.includes(',')) {
+              const cityPart = resolved.split(',').slice(1).join(',').trim();
+              if (cityPart && !hl.label.toLowerCase().includes(cityPart.toLowerCase())) {
+                const enriched = { ...hl, label: `${hl.label}, ${cityPart}` };
+                const updatedSettings = { ...initialSettings, homeLocation: enriched };
+                setSettings(updatedSettings);
+                saveSettings(updatedSettings);
+                setWaypoints((prev) =>
+                  prev.map((w) => (w.id === wpId ? { ...w, label: `🏠 ${enriched.label}` } : w))
+                );
+              }
+            }
+          });
+        }
       }
     }
   }, [showToast]);
@@ -324,6 +343,13 @@ export const App: React.FC = () => {
   };
 
   const handleAddSearchResult = (item: GeoSearchResult) => {
+    const cityHint = item.sublabel
+      ? item.sublabel
+          .split(',')
+          .map((s) => s.trim())
+          .find((s) => s && s.toLowerCase() !== item.label.trim().toLowerCase())
+      : '';
+    const fullLabel = cityHint ? `${item.label}, ${cityHint}` : item.label;
     setWaypoints((prev) =>
       retypeWaypoints([
         ...prev,
@@ -331,7 +357,7 @@ export const App: React.FC = () => {
           id: `wp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           lat: item.lat,
           lng: item.lng,
-          label: item.label,
+          label: fullLabel,
           type: 'end',
         },
       ])
