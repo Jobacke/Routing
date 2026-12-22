@@ -809,6 +809,12 @@ export const App: React.FC = () => {
       <div className="workspace">
         {/* Left Sidebar */}
         <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+          <div className="mobile-only-bar">
+            <strong style={{ fontSize: 13 }}>Routenplaner</strong>
+            <button className="btn btn-sm" onClick={() => setSidebarOpen(false)}>
+              🗺️ Karte zeigen
+            </button>
+          </div>
           <div className="sidebar-tabs">
             <button
               className={`sidebar-tab ${sidebarTab === 'plan' ? 'active' : ''}`}
@@ -1313,6 +1319,13 @@ export const App: React.FC = () => {
               onRemoveNoGo={handleRemoveNoGo}
             />
 
+            {/* Floating Mobile Button to reopen Planer over Map */}
+            {!sidebarOpen && (
+              <button className="btn btn-primary mobile-fab-planer" onClick={() => setSidebarOpen(true)}>
+                <Menu size={15} /> Planer &amp; Routen
+              </button>
+            )}
+
             {/* Status / Toast Banner */}
             {(routingBusy || routeError || toast || placeNoGoMode) && (
               <div className="map-status-banner">
@@ -1397,17 +1410,19 @@ export const App: React.FC = () => {
       {/* Footer with visible version number */}
       <footer className="app-footer">
         <div>
-          <strong>{APP_NAME}</strong> <span className="mono">{APP_VERSION}</span> · Routing:{' '}
-          {computedRoute ? computedRoute.engine : 'BRouter / ORS / OSRM'} · Baustellen: Autobahn.de + OSM Overpass
-          {settings.tomtomApiKey ? ' + TomTom Live' : ''}
+          <strong>{APP_NAME}</strong> <span className="mono">{APP_VERSION}</span>
+          <span className="footer-verbose">
+            {' '}· Routing: {computedRoute ? computedRoute.engine : 'BRouter / ORS / OSRM'} · Baustellen: Autobahn.de + OSM Overpass
+            {settings.tomtomApiKey ? ' + TomTom Live' : ''}
+          </span>
         </div>
         <div className="mono">
           {cloudUser
-            ? `🔒 Firebase Cloud (${cloudUser.displayName || cloudUser.email})`
+            ? `🔒 Firebase (${cloudUser.displayName || cloudUser.email})`
             : cloudConfigured
-              ? '🔒 Firebase bereit (Google-Login)'
-              : '💾 IndexedDB Lokal'}{' '}
-          · GPX · TCX · FIT · Wahoo ELEMNT
+              ? '🔒 Firebase bereit'
+              : '💾 Lokal'}
+          <span className="footer-verbose"> · GPX · TCX · FIT · Wahoo ELEMNT</span>
         </div>
       </footer>
 
