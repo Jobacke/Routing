@@ -1,9 +1,11 @@
-import { initializeApp, deleteApp, FirebaseApp } from 'firebase/app';
+import { initializeApp, deleteApp, getApps, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   User,
   Auth,
@@ -55,42 +57,50 @@ function configHash(cfg: FirebaseConfig): string {
   return `${cfg.apiKey}|${cfg.authDomain}|${cfg.projectId}|${cfg.appId}`;
 }
 
-export async function ensureFirebase(
+export function ensureFirebaseSync(
   cfg: FirebaseConfig
-): Promise<{ auth: Auth; db: Firestore } | null> {
+): { auth: Auth; db: Firestore } | null {
   if (!isFirebaseConfigured(cfg)) return null;
   const h = configHash(cfg);
   if (activeApp && activeAuth && activeDb && activeConfigHash === h) {
     return { auth: activeAuth, db: activeDb };
   }
 
-  if (activeApp) {
-    try {
-      await deleteApp(activeApp);
-    } catch {
-      // ignore
-    }
-    activeApp = null;
-    activeAuth = null;
-    activeDb = null;
+  // Reuse existing [DEFAULT] app if already initialized with same config
+  const existing = getApps().find((a) => a.name === '[DEFAULT]');
+  if (existing && activeConfigHash === h) {
+    activeApp = existing;
+    activeAuth = getAuth(existing);
+    activeDb = getFirestore(existing);
+    return { auth: activeAuth, db: activeDb };
   }
 
-  const app = initializeApp(
-    {
-      apiKey: cfg.apiKey.trim(),
-      authDomain: cfg.authDomain.trim(),
-      projectId: cfg.projectId.trim(),
-      storageBucket: cfg.storageBucket.trim() || undefined,
-      messagingSenderId: cfg.messagingSenderId.trim() || undefined,
-      appId: cfg.appId.trim() || undefined,
-    },
-    `apexroute-${Date.now()}`
-  );
+  if (existing) {
+    // Config actually changed at runtime; delete old app in background and use a stable named app
+    deleteApp(existing).catch(() => {});
+  }
+
+  const fbOpts = {
+    apiKey: cfg.apiKey.trim(),
+    authDomain: cfg.authDomain.trim(),
+    projectId: cfg.projectId.trim(),
+    storageBucket: cfg.storageBucket.trim() || undefined,
+    messagingSenderId: cfg.messagingSenderId.trim() || undefined,
+    appId: cfg.appId.trim() || undefined,
+  };
+
+  const app = existing ? initializeApp(fbOpts, 'apexroute') : initializeApp(fbOpts);
   activeApp = app;
   activeAuth = getAuth(app);
   activeDb = getFirestore(app);
   activeConfigHash = h;
   return { auth: activeAuth, db: activeDb };
+}
+
+export async function ensureFirebase(
+  cfg: FirebaseConfig
+): Promise<{ auth: Auth; db: Firestore } | null> {
+  return ensureFirebaseSync(cfg);
 }
 
 function toCloudUser(u: User | null): CloudUser | null {
@@ -107,11 +117,13 @@ export async function subscribeFirebaseAuth(
   cfg: FirebaseConfig,
   onChange: (user: CloudUser | null) => void
 ): Promise<() => void> {
-  const ctx = await ensureFirebase(cfg);
+  const ctx = ensureFirebaseSync(cfg);
   if (!ctx) {
     onChange(null);
     return () => {};
   }
+  // Complete any pending redirect login (e.g. on iOS PWA)
+  getRedirectResult(ctx.auth).catch(() => {});
   return onAuthStateChanged(ctx.auth, (user) => {
     onChange(toCloudUser(user));
   });
@@ -120,12 +132,15 @@ export async function subscribeFirebaseAuth(
 export async function signInWithGoogleFirebase(
   cfg: FirebaseConfig
 ): Promise<{ ok: boolean; user?: CloudUser; message: string }> {
-  const ctx = await ensureFirebase(cfg);
+  // Synchronous init so Safari treats signInWithPopup as a direct user gesture
+  const ctx = ensureFirebaseSync(cfg);
   if (!ctx) {
     return { ok: false, message: 'Bitte zuerst Firebase-Konfiguration in den Einstellungen eintragen.' };
   }
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
   try {
-    const provider = new GoogleAuthProvider();
     const cred = await signInWithPopup(ctx.auth, provider);
     const u = toCloudUser(cred.user);
     return {
@@ -135,10 +150,18 @@ export async function signInWithGoogleFirebase(
     };
   } catch (err: any) {
     const code = err?.code || '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      try {
+        await signInWithRedirect(ctx.auth, provider);
+        return { ok: true, message: 'Weiterleitung zur Google-Anmeldung…' };
+      } catch (redirErr: any) {
+        return { ok: false, message: `Google-Login fehlgeschlagen: ${redirErr?.message || code}` };
+      }
+    }
     if (code === 'auth/unauthorized-domain') {
       return {
         ok: false,
-        message: 'Domain nicht autorisiert: Bitte routing.vjbackhaus.de in Firebase → Authentication → Settings → Authorized domains hinzufügen.',
+        message: 'Domain nicht autorisiert: Bitte aktuelle Domain in Firebase → Authentication → Einstellungen → Autorisierte Domains hinzufügen.',
       };
     }
     return { ok: false, message: `Google-Login fehlgeschlagen: ${err?.message || code}` };
