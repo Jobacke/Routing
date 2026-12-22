@@ -817,14 +817,23 @@ body,
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
   }
   .topbar {
-    gap: 6px;
+    gap: 5px;
     padding: calc(6px + env(safe-area-inset-top, 0px)) 8px 6px;
   }
   .brand {
-    gap: 6px;
+    gap: 5px;
   }
-  .brand-title {
+  .brand-title,
+  .brand-logo,
+  .topbar .version-pill,
+  .back-board-label {
     display: none;
+  }
+  .topbar-actions {
+    gap: 5px;
+  }
+  .topbar-actions .btn {
+    padding: 6px 8px;
   }
   .sidebar {
     position: absolute;
@@ -841,7 +850,7 @@ body,
     transform: translateX(0);
   }
   .mode-btn {
-    padding: 6px 8px;
+    padding: 6px 7px;
   }
   .mode-btn span {
     display: none;

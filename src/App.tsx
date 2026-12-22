@@ -163,6 +163,7 @@ export const App: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const routeCalcSeqRef = useRef(0);
+  const autoOpenExportFromQrRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -193,11 +194,13 @@ export const App: React.FC = () => {
 
     const parsed = parseShareableRouteHash(window.location.hash);
     if (parsed) {
+      autoOpenExportFromQrRef.current = true;
+      setSidebarOpen(false);
       setMode(parsed.mode);
       setPrefs({ ...DEFAULT_PREFERENCES[parsed.mode], subProfile: parsed.subProfile });
       setRouteName(parsed.name);
       setWaypoints(parsed.waypoints);
-      showToast(`Geteilte Route „${parsed.name}“ geladen`);
+      showToast(`Route „${parsed.name}“ geladen – Export öffnet automatisch…`);
     } else {
       const initialSettings = loadSettings();
       if (initialSettings.homeLocation && initialSettings.autoStartAtHome) {
@@ -316,6 +319,12 @@ export const App: React.FC = () => {
         if (seq !== routeCalcSeqRef.current) return;
         setComputedRoute(result);
         setRoutingBusy(false);
+
+        if (autoOpenExportFromQrRef.current) {
+          autoOpenExportFromQrRef.current = false;
+          setSidebarOpen(false);
+          setShowExportModal(true);
+        }
 
         // Trigger background hazard / construction / closure scan
         setHazardBusy(true);
@@ -745,10 +754,10 @@ export const App: React.FC = () => {
             <a
               href="../"
               className="btn btn-sm"
-              style={{ textDecoration: 'none', padding: '5px 9px' }}
+              style={{ textDecoration: 'none', padding: '5px 8px' }}
               title="Zurück zum Freizeit-Board"
             >
-              ← Freizeit-Board
+              ←<span className="back-board-label"> Freizeit-Board</span>
             </a>
           )}
           <button className="btn btn-icon mobile-menu-btn" onClick={() => setSidebarOpen((o) => !o)} aria-label="Menü">
@@ -830,8 +839,9 @@ export const App: React.FC = () => {
             className="btn btn-primary"
             disabled={!computedRoute}
             onClick={() => setShowExportModal(true)}
+            title="GPX, FIT, TCX & Wahoo ELEMNT Export"
           >
-            <Download size={14} /> <span className="brand-subtitle">Export / Wahoo</span>
+            <Download size={14} /> <span>Export</span>
           </button>
 
           <button className="btn btn-icon" onClick={() => setShowSettingsModal(true)} title="Einstellungen & APIs">
@@ -845,9 +855,20 @@ export const App: React.FC = () => {
         {/* Left Sidebar */}
         <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
           <div className="mobile-only-bar">
-            <strong style={{ fontSize: 13 }}>Routenplaner</strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <strong style={{ fontSize: 13 }}>{APP_NAME}</strong>
+              <button
+                type="button"
+                className="version-pill"
+                style={{ cursor: 'pointer' }}
+                onClick={handleCheckForUpdate}
+                title="Klicken zum Prüfen & Laden neuer Versionen"
+              >
+                {APP_VERSION}
+              </button>
+            </div>
             <button className="btn btn-sm" onClick={() => setSidebarOpen(false)}>
-              🗺️ Karte zeigen
+              🗺️ Karte
             </button>
           </div>
           <div className="sidebar-tabs">
@@ -882,6 +903,14 @@ export const App: React.FC = () => {
                   <div className="card-header">
                     <div className="card-title">Routenname &amp; Wegpunkte</div>
                     <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        className="btn btn-sm btn-primary"
+                        onClick={() => setShowExportModal(true)}
+                        disabled={!computedRoute}
+                        title="Export / Wahoo ELEMNT"
+                      >
+                        <Download size={12} /> Export
+                      </button>
                       <button
                         className="btn btn-sm"
                         onClick={handleSaveRoute}
