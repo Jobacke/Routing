@@ -1078,7 +1078,22 @@ export const App: React.FC = () => {
                       <button
                         key={p.id}
                         className={`profile-card ${prefs.subProfile === p.id ? 'active' : ''}`}
-                        onClick={() => setPrefs((cur) => ({ ...cur, subProfile: p.id }))}
+                        onClick={() =>
+                          setPrefs((cur) => ({
+                            ...cur,
+                            subProfile: p.id,
+                            avoidHighways:
+                              p.id === 'car_fast' || p.id === 'mc_fast'
+                                ? false
+                                : p.id === 'car_no_highway' ||
+                                    p.id === 'car_scenic' ||
+                                    p.id === 'mc_no_highway' ||
+                                    p.id === 'mc_curvy' ||
+                                    p.id === 'mc_extra_curvy'
+                                  ? true
+                                  : cur.avoidHighways,
+                          }))
+                        }
                       >
                         <div className="profile-card-name">{p.label}</div>
                         <div className="profile-card-desc">{p.description}</div>

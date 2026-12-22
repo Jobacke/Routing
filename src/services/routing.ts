@@ -368,12 +368,12 @@ async function routeWithBRouter(
   const profileMeta = SUB_PROFILES.find((p) => p.id === prefs.subProfile) ?? SUB_PROFILES[0];
   let profile = profileMeta.brouterProfile;
 
-  // Refine BRouter profile according to preferences
-  if (prefs.mode === 'car' && prefs.avoidHighways) {
-    profile = 'car-eco';
+  // Use car-fast with strict profile:avoid_motorways=1 when avoiding highways (verified 0 motorway segments!)
+  if (prefs.mode === 'car' && prefs.avoidHighways && prefs.subProfile !== 'car_scenic') {
+    profile = 'car-fast';
   }
-  if (prefs.mode === 'motorcycle' && prefs.avoidHighways && profile === 'car-fast') {
-    profile = 'moped';
+  if (prefs.mode === 'motorcycle' && prefs.avoidHighways && (profile === 'car-fast' || profile === 'car-eco')) {
+    profile = prefs.subProfile === 'mc_no_highway' ? 'car-fast' : 'moped';
   }
 
   const lonlats = waypoints.map((w) => `${w.lng.toFixed(6)},${w.lat.toFixed(6)}`).join('|');
@@ -383,6 +383,20 @@ async function routeWithBRouter(
     alternativeidx: '0',
     format: 'geojson',
   });
+
+  // Pass native BRouter profile variables so Autobahn, Maut, Fähren & Schotter are strictly respected!
+  if (prefs.avoidHighways || prefs.subProfile === 'car_no_highway' || prefs.subProfile === 'mc_no_highway') {
+    params.set('profile:avoid_motorways', '1');
+  }
+  if (prefs.avoidTolls) {
+    params.set('profile:avoid_toll', '1');
+  }
+  if (prefs.avoidFerries) {
+    params.set('profile:avoid_ferries', '1');
+  }
+  if (prefs.avoidUnpaved) {
+    params.set('profile:avoid_unpaved', '1');
+  }
 
   if (noGoZones.length > 0) {
     // BRouter nogos format: lon,lat,radius|lon,lat,radius
