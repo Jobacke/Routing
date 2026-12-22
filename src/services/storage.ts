@@ -211,12 +211,18 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, firebaseConfig: { ...DEFAULT_SETTINGS.firebaseConfig } };
     const parsed = JSON.parse(raw);
+    const savedFb = parsed.firebaseConfig || {};
+    const defFb = DEFAULT_SETTINGS.firebaseConfig;
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
       firebaseConfig: {
-        ...DEFAULT_SETTINGS.firebaseConfig,
-        ...(parsed.firebaseConfig || {}),
+        apiKey: savedFb.apiKey?.trim() ? savedFb.apiKey : defFb.apiKey,
+        authDomain: savedFb.authDomain?.trim() ? savedFb.authDomain : defFb.authDomain,
+        projectId: savedFb.projectId?.trim() ? savedFb.projectId : defFb.projectId,
+        storageBucket: savedFb.storageBucket?.trim() ? savedFb.storageBucket : defFb.storageBucket,
+        messagingSenderId: savedFb.messagingSenderId?.trim() ? savedFb.messagingSenderId : defFb.messagingSenderId,
+        appId: savedFb.appId?.trim() ? savedFb.appId : defFb.appId,
       },
     };
   } catch {
