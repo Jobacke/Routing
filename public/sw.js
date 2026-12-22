@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apexroute-v1.1.13';
+const CACHE_NAME = 'apexroute-v1.1.14';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -25,6 +25,16 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+
+  if (url.pathname.includes('/__download_gpx__/')) {
+    event.respondWith(
+      caches.open('kurvenchronik-gpx-dl').then((cache) => cache.match(event.request)).then(
+        (resp) => resp || new Response('Datei nicht gefunden', { status: 404 })
+      )
+    );
+    return;
+  }
+
   // Never cache external routing/traffic APIs or version.json aggressively
   if (url.origin !== self.location.origin || url.pathname === '/version.json') {
     return;

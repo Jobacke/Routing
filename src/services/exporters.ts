@@ -16,7 +16,50 @@ function sanitizeFilename(name: string): string {
     .slice(0, 64) || 'ApexRoute';
 }
 
-export function triggerFileDownload(blob: Blob, filename: string): void {
+export async function triggerFileDownload(blob: Blob, filename: string): Promise<void> {
+  // 1. iPhone / iPad: native Share Sheet with real file (allows direct "In ELEMNT öffnen" / "Dateien")
+  const isTouchIOS =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isTouchIOS && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      // Fall through to HTTPS / Blob download
+    }
+  }
+
+  // 2. macOS Safari Web-App (Freizeit-Board.app / standalone PWA):
+  // WebKit silently ignores blob: downloads in standalone mode, so route through the SW HTTPS download endpoint!
+  const isStandalone =
+    window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+  if (isStandalone && 'caches' in window && navigator.serviceWorker?.controller) {
+    try {
+      const dlPath = `/__download_gpx__/${Date.now()}-${encodeURIComponent(filename)}`;
+      const cache = await caches.open('kurvenchronik-gpx-dl');
+      const headers = new Headers({
+        'Content-Type': blob.type || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+      });
+      await cache.put(dlPath, new Response(blob, { status: 200, headers }));
+      const a = document.createElement('a');
+      a.href = dlPath;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    } catch {
+      // Fall through to standard Blob download
+    }
+  }
+
+  // 3. Standard desktop browser download
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -24,7 +67,7 @@ export function triggerFileDownload(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 /**
@@ -339,8 +382,25 @@ export function buildGeoJSON(routeName: string, route: ComputedRoute, waypoints:
   );
 }
 
+/**
+ * TomTom Itinerary (.itn) format for TomTom Rider / GO / Plan.TomTom.com
+ */
+export function buildTomTomITN(waypoints: Waypoint[]): string {
+  return (
+    waypoints
+      .map((w, idx) => {
+        const lonInt = Math.round(w.lng * 100000);
+        const latInt = Math.round(w.lat * 100000);
+        const cleanLabel = (w.label || `Punkt ${idx + 1}`).replace(/\|/g, ' ').replace(/[^\x20-\x7EäöüÄÖÜß]/g, '').trim();
+        const type = idx === 0 ? 4 : idx === waypoints.length - 1 ? 2 : 0;
+        return `${lonInt}|${latInt}|${cleanLabel || `Punkt ${idx + 1}`}|${type}|`;
+      })
+      .join('\r\n') + '\r\n'
+  );
+}
+
 export function downloadRouteFormat(
-  format: 'gpx' | 'tcx' | 'fit' | 'kml' | 'geojson',
+  format: 'gpx' | 'tcx' | 'fit' | 'itn' | 'kml' | 'geojson',
   routeName: string,
   route: ComputedRoute,
   waypoints: Waypoint[],
@@ -349,20 +409,23 @@ export function downloadRouteFormat(
   const base = sanitizeFilename(routeName);
   if (format === 'gpx') {
     const content = buildGPX(routeName, route, waypoints, hazards);
-    triggerFileDownload(new Blob([content], { type: 'application/gpx+xml' }), `${base}.gpx`);
+    void triggerFileDownload(new Blob([content], { type: 'application/gpx+xml' }), `${base}.gpx`);
   } else if (format === 'tcx') {
     const content = buildTCX(routeName, route);
-    triggerFileDownload(new Blob([content], { type: 'application/vnd.garmin.tcx+xml' }), `${base}.tcx`);
+    void triggerFileDownload(new Blob([content], { type: 'application/vnd.garmin.tcx+xml' }), `${base}.tcx`);
   } else if (format === 'fit') {
     const bytes = buildFIT(routeName, route);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-    triggerFileDownload(new Blob([buffer], { type: 'application/octet-stream' }), `${base}.fit`);
+    void triggerFileDownload(new Blob([buffer], { type: 'application/octet-stream' }), `${base}.fit`);
+  } else if (format === 'itn') {
+    const content = buildTomTomITN(waypoints);
+    void triggerFileDownload(new Blob([content], { type: 'text/plain;charset=utf-8' }), `${base}.itn`);
   } else if (format === 'kml') {
     const content = buildKML(routeName, route);
-    triggerFileDownload(new Blob([content], { type: 'application/vnd.google-earth.kml+xml' }), `${base}.kml`);
+    void triggerFileDownload(new Blob([content], { type: 'application/vnd.google-earth.kml+xml' }), `${base}.kml`);
   } else {
     const content = buildGeoJSON(routeName, route, waypoints);
-    triggerFileDownload(new Blob([content], { type: 'application/geo+json' }), `${base}.geojson`);
+    void triggerFileDownload(new Blob([content], { type: 'application/geo+json' }), `${base}.geojson`);
   }
 }
 
@@ -397,17 +460,16 @@ export function buildAppleMapsUrl(waypoints: Waypoint[], mode: RoutePreferences[
   return `https://maps.apple.com/?saddr=${saddr}&daddr=${daddr}&dirflg=${dirflg}`;
 }
 
-export function buildKurvigerUrl(waypoints: Waypoint[], prefs: RoutePreferences): string {
-  const params = new URLSearchParams();
-  waypoints.forEach((w) => {
-    params.append('point', `${w.lat.toFixed(5)},${w.lng.toFixed(5)}`);
-  });
-  params.set('weighting', prefs.subProfile === 'mc_extra_curvy' ? 'extra_curvy' : prefs.subProfile === 'mc_fast' ? 'fastest' : 'curvy');
-  if (prefs.avoidHighways) params.set('avoid_motorways', 'true');
-  if (prefs.avoidTolls) params.set('avoid_toll_roads', 'true');
-  if (prefs.avoidFerries) params.set('avoid_ferries', 'true');
-  if (prefs.avoidUnpaved) params.set('avoid_unpaved', 'true');
-  return `https://kurviger.de/?${params.toString()}`;
+export function buildTomTomPlanUrl(waypoints: Waypoint[]): string {
+  if (waypoints.length === 0) return 'https://plan.tomtom.com/de';
+  const focus = waypoints[Math.floor(waypoints.length / 2)];
+  return `https://plan.tomtom.com/de?p=${focus.lat.toFixed(5)},${focus.lng.toFixed(5)},11z`;
+}
+
+export function buildWazeUrl(waypoints: Waypoint[]): string {
+  if (waypoints.length === 0) return 'https://waze.com/ul';
+  const dest = waypoints[waypoints.length - 1];
+  return `https://waze.com/ul?ll=${dest.lat.toFixed(6)},${dest.lng.toFixed(6)}&navigate=yes`;
 }
 
 /**

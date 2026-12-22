@@ -10,9 +10,10 @@ import {
 import {
   buildAppleMapsUrl,
   buildGoogleMapsUrl,
-  buildKurvigerUrl,
   buildShareableRouteUrl,
+  buildTomTomPlanUrl,
   buildWahooOAuthUrl,
+  buildWazeUrl,
   downloadRouteFormat,
   pushRouteToWahooCloud,
 } from '../services/exporters';
@@ -136,6 +137,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </button>
               <button
                 className="btn"
+                onClick={() => downloadRouteFormat('itn', routeName, route, waypoints, hazards)}
+              >
+                <Download size={14} /> ITN (TomTom)
+              </button>
+              <button
+                className="btn"
                 onClick={() => downloadRouteFormat('kml', routeName, route, waypoints, hazards)}
               >
                 <Download size={14} /> KML
@@ -149,8 +156,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
             <div style={{ fontSize: 11.5, color: '#94a3b8', lineHeight: 1.45 }}>
               <strong>Tipp:</strong> <code>.fit</code> &amp; <code>.tcx</code> enthalten Abbiegehinweise für{' '}
-              <strong>Wahoo ELEMNT</strong> &amp; Garmin Edge. <code>.gpx</code> enthält zusätzlich Baustellen-Warnpunkte
-              für Kurviger, Calimoto &amp; BMW ConnectedRide.
+              <strong>Wahoo ELEMNT</strong> &amp; Garmin. <code>.gpx</code> &amp; <code>.itn</code> passen direkt für{' '}
+              <strong>TomTom Rider / Plan.TomTom.com</strong>, Calimoto &amp; BMW ConnectedRide.
             </div>
           </div>
 
@@ -236,6 +243,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <a
                 className="btn"
+                href={buildTomTomPlanUrl(waypoints)}
+                target="_blank"
+                rel="noreferrer"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={14} /> Plan.TomTom.com
+              </a>
+              <a
+                className="btn"
+                href={buildWazeUrl(waypoints)}
+                target="_blank"
+                rel="noreferrer"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={14} /> Waze (Ziel-Navi)
+              </a>
+              <a
+                className="btn"
                 href={buildGoogleMapsUrl(waypoints, prefs.mode)}
                 target="_blank"
                 rel="noreferrer"
@@ -252,15 +277,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               >
                 <ExternalLink size={14} /> Apple Maps
               </a>
-              <a
-                className="btn"
-                href={buildKurvigerUrl(waypoints, prefs)}
-                target="_blank"
-                rel="noreferrer"
-                style={{ textDecoration: 'none' }}
-              >
-                <ExternalLink size={14} /> Kurviger.de (Motorrad)
-              </a>
+            </div>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              Für <strong>TomTom</strong> einfach oben <code>GPX 1.1</code> oder <code>ITN (TomTom)</code> laden und in{' '}
+              <em>Plan.TomTom.com</em> importieren. <strong>Waze</strong> startet direkt mit dem Zielpunkt.
             </div>
           </div>
         </div>
