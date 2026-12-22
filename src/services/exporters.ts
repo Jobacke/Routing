@@ -16,6 +16,17 @@ function sanitizeFilename(name: string): string {
     .slice(0, 64) || 'ApexRoute';
 }
 
+export function isMacWKWebView(): boolean {
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  if (isIOS || !/Macintosh/i.test(ua)) return false;
+  // Real desktop Safari includes "Version/XX.X Safari/"; Chrome/Firefox/Edge include their tokens.
+  // Native macOS WKWebView apps (e.g. Freizeit-Board.app) omit "Version/" and cannot handle blob: downloads.
+  const isKnownBrowser = /Chrome|Chromium|Firefox|Edg|OPR|Version\/\d+/i.test(ua);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+  return !isKnownBrowser || isStandalone;
+}
+
 export async function triggerFileDownload(blob: Blob, filename: string): Promise<void> {
   // 1. iPhone / iPad: native Share Sheet with real file (allows direct "In ELEMNT öffnen" / "Dateien")
   const isTouchIOS =
@@ -30,36 +41,10 @@ export async function triggerFileDownload(blob: Blob, filename: string): Promise
       }
     } catch (err: any) {
       if (err?.name === 'AbortError') return;
-      // Fall through to HTTPS / Blob download
     }
   }
 
-  // 2. macOS Safari Web-App (Freizeit-Board.app / standalone PWA):
-  // WebKit silently ignores blob: downloads in standalone mode, so route through the SW HTTPS download endpoint!
-  const isStandalone =
-    window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
-  if (isStandalone && 'caches' in window && navigator.serviceWorker?.controller) {
-    try {
-      const dlPath = `/__download_gpx__/${Date.now()}-${encodeURIComponent(filename)}`;
-      const cache = await caches.open('kurvenchronik-gpx-dl');
-      const headers = new Headers({
-        'Content-Type': blob.type || 'application/octet-stream',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-      });
-      await cache.put(dlPath, new Response(blob, { status: 200, headers }));
-      const a = document.createElement('a');
-      a.href = dlPath;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      return;
-    } catch {
-      // Fall through to standard Blob download
-    }
-  }
-
-  // 3. Standard desktop browser download
+  // 2. Standard desktop browser download (Chrome, Safari, Firefox, Edge -> saves directly to ~/Downloads)
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -404,8 +389,19 @@ export function downloadRouteFormat(
   routeName: string,
   route: ComputedRoute,
   waypoints: Waypoint[],
-  hazards: RouteHazard[]
+  hazards: RouteHazard[],
+  prefs?: RoutePreferences
 ): void {
+  // Inside native macOS WKWebView (Freizeit-Board.app), blob: downloads fail with a Finder error.
+  // Hand off cleanly to Safari with ?dl=<format>#route=... which downloads the file straight into ~/Downloads!
+  if (isMacWKWebView() && prefs) {
+    const shareUrl = buildShareableRouteUrl(routeName, waypoints, prefs);
+    const [basePart, hashPart] = shareUrl.split('#');
+    const handoffUrl = `${basePart}?dl=${format}#${hashPart || ''}`;
+    window.open(handoffUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
   const base = sanitizeFilename(routeName);
   if (format === 'gpx') {
     const content = buildGPX(routeName, route, waypoints, hazards);

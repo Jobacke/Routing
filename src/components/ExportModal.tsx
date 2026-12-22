@@ -119,37 +119,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
               <button
                 className="btn btn-primary"
-                onClick={() => downloadRouteFormat('gpx', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('gpx', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> GPX 1.1
               </button>
               <button
                 className="btn"
-                onClick={() => downloadRouteFormat('fit', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('fit', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> FIT (Wahoo)
               </button>
               <button
                 className="btn"
-                onClick={() => downloadRouteFormat('tcx', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('tcx', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> TCX (Cues)
               </button>
               <button
                 className="btn"
-                onClick={() => downloadRouteFormat('itn', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('itn', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> ITN (TomTom)
               </button>
               <button
                 className="btn"
-                onClick={() => downloadRouteFormat('kml', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('kml', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> KML
               </button>
               <button
                 className="btn"
-                onClick={() => downloadRouteFormat('geojson', routeName, route, waypoints, hazards)}
+                onClick={() => downloadRouteFormat('geojson', routeName, route, waypoints, hazards, prefs)}
               >
                 <Download size={14} /> GeoJSON
               </button>
@@ -244,8 +244,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 className="btn btn-primary"
                 onClick={() => {
-                  downloadRouteFormat('gpx', routeName, route, waypoints, hazards);
-                  window.open(buildTomTomPlanUrl(waypoints), '_blank', 'noopener,noreferrer');
+                  downloadRouteFormat('gpx', routeName, route, waypoints, hazards, prefs);
+                  setTimeout(() => {
+                    window.open(buildTomTomPlanUrl(waypoints), '_blank', 'noopener,noreferrer');
+                  }, 350);
                 }}
                 title="Lädt die GPX-Datei herunter und öffnet direkt Plan.TomTom.com zum Reinziehen"
               >

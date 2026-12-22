@@ -49,7 +49,7 @@ import { APP_NAME, APP_VERSION } from './version';
 import { GeoSearchResult, reverseGeocode, searchPlaces } from './services/geocoding';
 import { calculateRoute } from './services/routing';
 import { scanRouteHazards } from './services/hazards';
-import { parseShareableRouteHash } from './services/exporters';
+import { downloadRouteFormat, parseShareableRouteHash } from './services/exporters';
 import {
   CloudUser,
   deleteLocalRoute,
@@ -164,6 +164,7 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const routeCalcSeqRef = useRef(0);
   const autoOpenExportFromQrRef = useRef(false);
+  const autoDownloadFormatRef = useRef<'gpx' | 'tcx' | 'fit' | 'itn' | 'kml' | 'geojson' | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -192,15 +193,33 @@ export const App: React.FC = () => {
       else setMapLayer('osm');
     }
 
+    const dlParam = urlParams.get('dl');
+    if (
+      dlParam === 'gpx' ||
+      dlParam === 'tcx' ||
+      dlParam === 'fit' ||
+      dlParam === 'itn' ||
+      dlParam === 'kml' ||
+      dlParam === 'geojson'
+    ) {
+      autoDownloadFormatRef.current = dlParam;
+    }
+
     const parsed = parseShareableRouteHash(window.location.hash);
     if (parsed) {
-      autoOpenExportFromQrRef.current = true;
+      if (!autoDownloadFormatRef.current) {
+        autoOpenExportFromQrRef.current = true;
+      }
       setSidebarOpen(false);
       setMode(parsed.mode);
       setPrefs({ ...DEFAULT_PREFERENCES[parsed.mode], subProfile: parsed.subProfile });
       setRouteName(parsed.name);
       setWaypoints(parsed.waypoints);
-      showToast(`Route „${parsed.name}“ geladen – Export öffnet automatisch…`);
+      showToast(
+        autoDownloadFormatRef.current
+          ? `Datei (.${autoDownloadFormatRef.current}) wird in Downloads gespeichert…`
+          : `Route „${parsed.name}“ geladen – Export öffnet automatisch…`
+      );
     } else {
       const initialSettings = loadSettings();
       if (initialSettings.homeLocation && initialSettings.autoStartAtHome) {
@@ -320,7 +339,17 @@ export const App: React.FC = () => {
         setComputedRoute(result);
         setRoutingBusy(false);
 
-        if (autoOpenExportFromQrRef.current) {
+        if (autoDownloadFormatRef.current) {
+          const fmt = autoDownloadFormatRef.current;
+          autoDownloadFormatRef.current = null;
+          downloadRouteFormat(fmt, routeName, result, waypoints, []);
+          showToast(`✓ ${fmt.toUpperCase()}-Datei in Downloads gespeichert`);
+          try {
+            window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+          } catch {
+            // ignore
+          }
+        } else if (autoOpenExportFromQrRef.current) {
           autoOpenExportFromQrRef.current = false;
           setSidebarOpen(false);
           setShowExportModal(true);
