@@ -147,6 +147,12 @@ export interface FirebaseConfig {
   appId: string;
 }
 
+export interface HomeLocation {
+  label: string;
+  lat: number;
+  lng: number;
+}
+
 export interface AppSettings {
   orsApiKey: string;
   tomtomApiKey: string;
@@ -156,6 +162,8 @@ export interface AppSettings {
   wahooProxyUrl: string;
   wahooAccessToken: string;
   defaultMapLayer: MapLayerId;
+  homeLocation: HomeLocation | null;
+  autoStartAtHome: boolean;
 }
 
 export interface ProfileMeta {
@@ -324,4 +332,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   wahooProxyUrl: '',
   wahooAccessToken: '',
   defaultMapLayer: 'cyclosm',
+  homeLocation: null,
+  autoStartAtHome: true,
 };

@@ -12,6 +12,7 @@ import {
   Compass,
   Download,
   Gauge,
+  Home,
   Layers,
   Loader2,
   MapPin,
@@ -56,6 +57,7 @@ import {
   getAllLocalRoutes,
   isFirebaseConfigured,
   loadSettings,
+  saveHomeLocationToCloud,
   saveLocalRoute,
   saveSettings,
   signInWithGoogleFirebase,
@@ -174,7 +176,7 @@ export const App: React.FC = () => {
     document.documentElement.style.setProperty('--accent', accent);
   }, [mode]);
 
-  // Initial load: local saved routes, optional ?mode= deep-link, and shared URL hash
+  // Initial load: local saved routes, optional ?mode= deep-link, shared URL hash, or auto-start at Home
   useEffect(() => {
     getAllLocalRoutes().then((list) => setSavedRoutes(list));
 
@@ -195,6 +197,21 @@ export const App: React.FC = () => {
       setRouteName(parsed.name);
       setWaypoints(parsed.waypoints);
       showToast(`Geteilte Route „${parsed.name}“ geladen`);
+    } else {
+      const initialSettings = loadSettings();
+      if (initialSettings.homeLocation && initialSettings.autoStartAtHome) {
+        const hl = initialSettings.homeLocation;
+        setWaypoints([
+          {
+            id: `wp-home-${Date.now()}`,
+            lat: hl.lat,
+            lng: hl.lng,
+            label: `🏠 ${hl.label}`,
+            type: 'start',
+          },
+        ]);
+        setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+      }
     }
   }, [showToast]);
 
@@ -219,10 +236,30 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (cloudUser && isFirebaseConfigured(settings.firebaseConfig)) {
       syncRoutesWithCloud(settings, cloudUser).then((res) => {
-        if (res.ok) setSavedRoutes(res.routes);
+        if (res.ok) {
+          setSavedRoutes(res.routes);
+          if (res.cloudHomeLocation && !settings.homeLocation) {
+            const nextSettings = { ...settings, homeLocation: res.cloudHomeLocation };
+            setSettings(nextSettings);
+            saveSettings(nextSettings);
+            if (nextSettings.autoStartAtHome && waypoints.length === 0) {
+              const hl = res.cloudHomeLocation;
+              setWaypoints([
+                {
+                  id: `wp-home-${Date.now()}`,
+                  lat: hl.lat,
+                  lng: hl.lng,
+                  label: `🏠 ${hl.label}`,
+                  type: 'start',
+                },
+              ]);
+              setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+            }
+          }
+        }
       });
     }
-  }, [cloudUser, settings]);
+  }, [cloudUser]);
 
   // Debounced place search
   useEffect(() => {
@@ -364,6 +401,43 @@ export const App: React.FC = () => {
     setWaypoints((prev) => retypeWaypoints([...prev].reverse()));
   };
 
+  const resetWaypointsWithHome = () => {
+    setNoGoZones([]);
+    setEditingRouteId(null);
+    setRouteName('Neue Route');
+    if (settings.homeLocation && settings.autoStartAtHome) {
+      const hl = settings.homeLocation;
+      setWaypoints([
+        {
+          id: `wp-home-${Date.now()}`,
+          lat: hl.lat,
+          lng: hl.lng,
+          label: `🏠 ${hl.label}`,
+          type: 'start',
+        },
+      ]);
+      setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+    } else {
+      setWaypoints([]);
+    }
+  };
+
+  const addHomeAsWaypoint = (position: 'start' | 'end') => {
+    if (!settings.homeLocation) {
+      setShowSettingsModal(true);
+      return;
+    }
+    const hl = settings.homeLocation;
+    const wp: Waypoint = {
+      id: `wp-home-${Date.now()}`,
+      lat: hl.lat,
+      lng: hl.lng,
+      label: `🏠 ${hl.label}`,
+      type: position,
+    };
+    setWaypoints((prev) => retypeWaypoints(position === 'start' ? [wp, ...prev] : [...prev, wp]));
+    setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+  };
   const makeRoundTrip = () => {
     if (waypoints.length < 2) return;
     const start = waypoints[0];
@@ -777,6 +851,16 @@ export const App: React.FC = () => {
                       Klicke auf die Karte oder suche oben nach Orten, um Start, Zwischenziele &amp; Ziel zu setzen — oder
                       starte mit einer Beispieltour:
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 8 }}>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          style={{ justifyContent: 'flex-start' }}
+                          onClick={() => (settings.homeLocation ? addHomeAsWaypoint('start') : setShowSettingsModal(true))}
+                        >
+                          <Home size={12} />{' '}
+                          {settings.homeLocation
+                            ? `Start an Heimatadresse (${settings.homeLocation.label})`
+                            : 'Heimatadresse einmalig festlegen (Standard-Start)'}
+                        </button>
                         {DEMO_TEMPLATES.map((tpl) => (
                           <button
                             key={tpl.name}
@@ -823,21 +907,27 @@ export const App: React.FC = () => {
                       ))}
 
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                        {settings.homeLocation ? (
+                          <>
+                            <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('start')} title="Heimatadresse als Start setzen">
+                              <Home size={12} /> Start
+                            </button>
+                            <button className="btn btn-sm" onClick={() => addHomeAsWaypoint('end')} title="Heimatadresse als Ziel anhängen">
+                              <Home size={12} /> Ziel
+                            </button>
+                          </>
+                        ) : (
+                          <button className="btn btn-sm" onClick={() => setShowSettingsModal(true)}>
+                            <Home size={12} /> Heimatadresse festlegen
+                          </button>
+                        )}
                         <button className="btn btn-sm" onClick={reverseRoute} disabled={waypoints.length < 2}>
                           <ArrowUpDown size={12} /> Umkehren
                         </button>
                         <button className="btn btn-sm" onClick={makeRoundTrip} disabled={waypoints.length < 2}>
                           <RotateCcw size={12} /> Rundtour
                         </button>
-                        <button
-                          className="btn btn-sm btn-danger"
-                          onClick={() => {
-                            setWaypoints([]);
-                            setNoGoZones([]);
-                            setEditingRouteId(null);
-                            setRouteName('Neue Route');
-                          }}
-                        >
+                        <button className="btn btn-sm btn-danger" onClick={resetWaypointsWithHome}>
                           <Trash2 size={12} /> Leeren
                         </button>
                       </div>
@@ -1286,9 +1376,26 @@ export const App: React.FC = () => {
           settings={settings}
           cloudUser={cloudUser}
           onSave={(next) => {
+            const homeChanged = JSON.stringify(next.homeLocation) !== JSON.stringify(settings.homeLocation);
             setSettings(next);
             saveSettings(next);
-            showToast('Einstellungen gespeichert');
+            if (homeChanged && cloudUser) {
+              saveHomeLocationToCloud(next.homeLocation, next, cloudUser);
+            }
+            if (next.homeLocation && next.autoStartAtHome && waypoints.length === 0) {
+              const hl = next.homeLocation;
+              setWaypoints([
+                {
+                  id: `wp-home-${Date.now()}`,
+                  lat: hl.lat,
+                  lng: hl.lng,
+                  label: `🏠 ${hl.label}`,
+                  type: 'start',
+                },
+              ]);
+              setFocusTarget({ lat: hl.lat, lng: hl.lng, zoom: 12, ts: Date.now() });
+            }
+            showToast(homeChanged && next.homeLocation ? 'Heimatadresse gespeichert' : 'Einstellungen gespeichert');
           }}
           onGoogleLogin={handleGoogleLogin}
           onGoogleLogout={handleGoogleLogout}

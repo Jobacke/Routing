@@ -17,12 +17,13 @@ import {
   setDoc,
   Firestore,
 } from 'firebase/firestore';
-import { AppSettings, DEFAULT_SETTINGS, FirebaseConfig, SavedRoute } from '../types';
+import { AppSettings, DEFAULT_SETTINGS, FirebaseConfig, HomeLocation, SavedRoute } from '../types';
 
 const DB_NAME = 'apexroute_db';
 const DB_VERSION = 1;
 const STORE_ROUTES = 'routes';
 const SETTINGS_KEY = 'apexroute_settings_v2';
+const HOME_META_DOC_ID = '__home_location__';
 
 export const FIREBASE_RULES_SNIPPET = `rules_version = '2';
 service cloud.firestore {
@@ -299,10 +300,32 @@ export async function deleteRouteFromCloud(
   }
 }
 
+export async function saveHomeLocationToCloud(
+  homeLocation: HomeLocation | null,
+  settings: AppSettings,
+  user: CloudUser | null
+): Promise<boolean> {
+  if (!user) return false;
+  const ctx = await ensureFirebase(settings.firebaseConfig);
+  if (!ctx) return false;
+  try {
+    const ref = doc(ctx.db, 'users', user.uid, 'routes', HOME_META_DOC_ID);
+    await setDoc(ref, {
+      id: HOME_META_DOC_ID,
+      isMeta: true,
+      homeLocation,
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncRoutesWithCloud(
   settings: AppSettings,
   user: CloudUser | null
-): Promise<{ ok: boolean; routes: SavedRoute[]; message: string }> {
+): Promise<{ ok: boolean; routes: SavedRoute[]; cloudHomeLocation?: HomeLocation | null; message: string }> {
   const local = await getAllLocalRoutes();
   if (!isFirebaseConfigured(settings.firebaseConfig)) {
     return {
@@ -327,12 +350,24 @@ export async function syncRoutesWithCloud(
     const snap = await getDocs(colRef);
 
     const cloudMap = new Map<string, SavedRoute>();
+    let cloudHomeLocation: HomeLocation | null | undefined = undefined;
     snap.forEach((docSnap) => {
-      const data = docSnap.data() as SavedRoute;
+      const data = docSnap.data() as any;
+      if (docSnap.id === HOME_META_DOC_ID || data?.isMeta) {
+        if ('homeLocation' in data) {
+          cloudHomeLocation = data.homeLocation ?? null;
+        }
+        return;
+      }
       if (data && data.id) {
-        cloudMap.set(data.id, data);
+        cloudMap.set(data.id, data as SavedRoute);
       }
     });
+
+    // If local has homeLocation but cloud doesn't yet, upload it
+    if (settings.homeLocation && cloudHomeLocation === undefined) {
+      await saveHomeLocationToCloud(settings.homeLocation, settings, user);
+    }
 
     const localMap = new Map<string, SavedRoute>();
     for (const r of local) localMap.set(r.id, r);
@@ -374,6 +409,7 @@ export async function syncRoutesWithCloud(
     return {
       ok: true,
       routes: merged,
+      cloudHomeLocation,
       message: `Firebase Cloud-Sync erfolgreich (${merged.length} Routen synchronisiert).`,
     };
   } catch (err: any) {

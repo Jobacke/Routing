@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppSettings } from '../types';
 import {
   CloudUser,
@@ -6,7 +6,8 @@ import {
   isFirebaseConfigured,
   parseFirebaseConfigSnippet,
 } from '../services/storage';
-import { Check, Cloud, Copy, Key, LogIn, LogOut, Radio, Save, ShieldCheck, X } from 'lucide-react';
+import { GeoSearchResult, searchPlaces } from '../services/geocoding';
+import { Check, Cloud, Copy, Home, Key, Loader2, LogIn, LogOut, Radio, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 
 interface SettingsModalProps {
   settings: AppSettings;
@@ -28,10 +29,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
-  const [tab, setTab] = useState<'cloud' | 'apis' | 'wahoo'>('cloud');
+  const [tab, setTab] = useState<'home' | 'cloud' | 'apis' | 'wahoo'>('home');
   const [pasteBox, setPasteBox] = useState('');
   const [pasteMsg, setPasteMsg] = useState<string | null>(null);
   const [copiedRules, setCopiedRules] = useState(false);
+
+  const [homeQuery, setHomeQuery] = useState('');
+  const [homeResults, setHomeResults] = useState<GeoSearchResult[]>([]);
+  const [homeSearching, setHomeSearching] = useState(false);
+
+  useEffect(() => {
+    const q = homeQuery.trim();
+    if (q.length < 3) {
+      setHomeResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setHomeSearching(true);
+      const res = await searchPlaces(q);
+      setHomeResults(res);
+      setHomeSearching(false);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [homeQuery]);
 
   const handleSave = () => {
     onSave(draft);
@@ -73,19 +93,119 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="sidebar-tabs">
+        <div className="sidebar-tabs" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+          <button className={`sidebar-tab ${tab === 'home' ? 'active' : ''}`} onClick={() => setTab('home')}>
+            <Home size={14} /> Heimat
+          </button>
           <button className={`sidebar-tab ${tab === 'cloud' ? 'active' : ''}`} onClick={() => setTab('cloud')}>
-            <Cloud size={14} /> Firebase + Google
+            <Cloud size={14} /> Firebase
           </button>
           <button className={`sidebar-tab ${tab === 'apis' ? 'active' : ''}`} onClick={() => setTab('apis')}>
-            <Key size={14} /> Routing &amp; Traffic
+            <Key size={14} /> APIs
           </button>
           <button className={`sidebar-tab ${tab === 'wahoo' ? 'active' : ''}`} onClick={() => setTab('wahoo')}>
-            <Radio size={14} /> Wahoo ELEMNT
+            <Radio size={14} /> Wahoo
           </button>
         </div>
 
         <div className="modal-body">
+          {tab === 'home' && (
+            <>
+              <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.5 }}>
+                Hinterlege hier einmalig deine <strong>Heimatadresse</strong>. Neue Routen starten dann automatisch von zu
+                Hause (und bei aktivem Google-Login wird sie auch mit deinem iPhone synchronisiert).
+              </div>
+
+              {draft.homeLocation ? (
+                <div
+                  className="card"
+                  style={{
+                    borderColor: 'rgba(34,197,94,0.4)',
+                    background: 'rgba(34,197,94,0.08)',
+                  }}
+                >
+                  <div className="card-header">
+                    <div className="card-title" style={{ color: '#86efac' }}>
+                      <Home size={14} /> Gespeicherte Heimatadresse
+                    </div>
+                    <button
+                      className="btn btn-sm btn-danger"
+                      onClick={() => setDraft({ ...draft, homeLocation: null })}
+                    >
+                      <Trash2 size={12} /> Entfernen
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{draft.homeLocation.label}</div>
+                  <div className="mono" style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                    {draft.homeLocation.lat.toFixed(5)}, {draft.homeLocation.lng.toFixed(5)}
+                  </div>
+                </div>
+              ) : (
+                <div className="card" style={{ fontSize: 12, color: '#94a3b8' }}>
+                  Noch keine Heimatadresse hinterlegt. Suche unten nach deiner Straße, Hausnummer und deinem Ort.
+                </div>
+              )}
+
+              <div className="card">
+                <div className="card-title">Heimatadresse suchen &amp; festlegen</div>
+                <div style={{ position: 'relative' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', position: 'relative' }}>
+                    <Search
+                      size={14}
+                      style={{ position: 'absolute', left: 10, color: '#64748b', pointerEvents: 'none' }}
+                    />
+                    <input
+                      className="input"
+                      style={{ paddingLeft: 32 }}
+                      placeholder="z. B. Musterstraße 12, 85579 Neubiberg"
+                      value={homeQuery}
+                      onChange={(e) => setHomeQuery(e.target.value)}
+                    />
+                    {homeSearching && (
+                      <Loader2 size={14} style={{ position: 'absolute', right: 10, color: '#38bdf8' }} />
+                    )}
+                  </div>
+
+                  {homeResults.length > 0 && (
+                    <div className="search-dropdown">
+                      {homeResults.map((item) => (
+                        <button
+                          key={item.id}
+                          className="search-item"
+                          onClick={() => {
+                            const fullLabel = item.sublabel ? `${item.label}, ${item.sublabel.split(',')[0]}` : item.label;
+                            setDraft({
+                              ...draft,
+                              homeLocation: {
+                                label: fullLabel,
+                                lat: item.lat,
+                                lng: item.lng,
+                              },
+                            });
+                            setHomeQuery('');
+                            setHomeResults([]);
+                          }}
+                        >
+                          <span className="search-item-title">{item.label}</span>
+                          <span className="search-item-sub">{item.sublabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                className={`toggle-chip ${draft.autoStartAtHome ? 'on' : ''}`}
+                style={{ width: '100%' }}
+                onClick={() => setDraft({ ...draft, autoStartAtHome: !draft.autoStartAtHome })}
+              >
+                <span>Neue Routen automatisch an der Heimatadresse starten</span>
+                <span className="toggle-dot" />
+              </button>
+            </>
+          )}
+
           {tab === 'cloud' && (
             <>
               {/* Google Auth Status Banner */}
