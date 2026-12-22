@@ -1,9 +1,10 @@
-const CACHE_NAME = 'apexroute-v1.0.1';
+const CACHE_NAME = 'apexroute-v1.1.0';
 const CORE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/apple-touch-icon.png',
   '/version.json'
 ];
 

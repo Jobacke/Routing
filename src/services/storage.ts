@@ -1,37 +1,159 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AppSettings, DEFAULT_SETTINGS, SavedRoute } from '../types';
+import { initializeApp, deleteApp, FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut,
+  User,
+  Auth,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  getFirestore,
+  setDoc,
+  Firestore,
+} from 'firebase/firestore';
+import { AppSettings, DEFAULT_SETTINGS, FirebaseConfig, SavedRoute } from '../types';
 
 const DB_NAME = 'apexroute_db';
 const DB_VERSION = 1;
 const STORE_ROUTES = 'routes';
-const SETTINGS_KEY = 'apexroute_settings_v1';
+const SETTINGS_KEY = 'apexroute_settings_v2';
 
-export const SUPABASE_SCHEMA_SQL = `-- Einmalig im Supabase SQL-Editor ausführen:
-create table if not exists public.apexroute_routes (
-  id text primary key,
-  name text not null,
-  notes text default '',
-  tags jsonb default '[]'::jsonb,
-  favorite boolean default false,
-  mode text not null,
-  preferences jsonb not null,
-  waypoints jsonb not null,
-  no_go_zones jsonb default '[]'::jsonb,
-  summary jsonb not null,
-  created_at timestamptz not null,
-  updated_at timestamptz not null
-);
+export const FIREBASE_RULES_SNIPPET = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/routes/{routeId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}`;
 
-alter table public.apexroute_routes enable row level security;
+export interface CloudUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
 
--- Policy für privaten Einzel-Workspace (Anon-Key im eigenen Repo)
-create policy "Allow all for anon key"
-  on public.apexroute_routes
-  for all
-  using (true)
-  with check (true);
-`;
+let activeApp: FirebaseApp | null = null;
+let activeAuth: Auth | null = null;
+let activeDb: Firestore | null = null;
+let activeConfigHash = '';
 
+export function isFirebaseConfigured(cfg?: FirebaseConfig): boolean {
+  if (!cfg) return false;
+  return Boolean(cfg.apiKey.trim() && cfg.authDomain.trim() && cfg.projectId.trim());
+}
+
+function configHash(cfg: FirebaseConfig): string {
+  return `${cfg.apiKey}|${cfg.authDomain}|${cfg.projectId}|${cfg.appId}`;
+}
+
+export async function ensureFirebase(
+  cfg: FirebaseConfig
+): Promise<{ auth: Auth; db: Firestore } | null> {
+  if (!isFirebaseConfigured(cfg)) return null;
+  const h = configHash(cfg);
+  if (activeApp && activeAuth && activeDb && activeConfigHash === h) {
+    return { auth: activeAuth, db: activeDb };
+  }
+
+  if (activeApp) {
+    try {
+      await deleteApp(activeApp);
+    } catch {
+      // ignore
+    }
+    activeApp = null;
+    activeAuth = null;
+    activeDb = null;
+  }
+
+  const app = initializeApp(
+    {
+      apiKey: cfg.apiKey.trim(),
+      authDomain: cfg.authDomain.trim(),
+      projectId: cfg.projectId.trim(),
+      storageBucket: cfg.storageBucket.trim() || undefined,
+      messagingSenderId: cfg.messagingSenderId.trim() || undefined,
+      appId: cfg.appId.trim() || undefined,
+    },
+    `apexroute-${Date.now()}`
+  );
+  activeApp = app;
+  activeAuth = getAuth(app);
+  activeDb = getFirestore(app);
+  activeConfigHash = h;
+  return { auth: activeAuth, db: activeDb };
+}
+
+function toCloudUser(u: User | null): CloudUser | null {
+  if (!u) return null;
+  return {
+    uid: u.uid,
+    email: u.email,
+    displayName: u.displayName,
+    photoURL: u.photoURL,
+  };
+}
+
+export async function subscribeFirebaseAuth(
+  cfg: FirebaseConfig,
+  onChange: (user: CloudUser | null) => void
+): Promise<() => void> {
+  const ctx = await ensureFirebase(cfg);
+  if (!ctx) {
+    onChange(null);
+    return () => {};
+  }
+  return onAuthStateChanged(ctx.auth, (user) => {
+    onChange(toCloudUser(user));
+  });
+}
+
+export async function signInWithGoogleFirebase(
+  cfg: FirebaseConfig
+): Promise<{ ok: boolean; user?: CloudUser; message: string }> {
+  const ctx = await ensureFirebase(cfg);
+  if (!ctx) {
+    return { ok: false, message: 'Bitte zuerst Firebase-Konfiguration in den Einstellungen eintragen.' };
+  }
+  try {
+    const provider = new GoogleAuthProvider();
+    const cred = await signInWithPopup(ctx.auth, provider);
+    const u = toCloudUser(cred.user);
+    return {
+      ok: true,
+      user: u || undefined,
+      message: `Angemeldet als ${u?.displayName || u?.email || 'Google-Nutzer'}`,
+    };
+  } catch (err: any) {
+    const code = err?.code || '';
+    if (code === 'auth/unauthorized-domain') {
+      return {
+        ok: false,
+        message: 'Domain nicht autorisiert: Bitte routing.vjbackhaus.de in Firebase → Authentication → Settings → Authorized domains hinzufügen.',
+      };
+    }
+    return { ok: false, message: `Google-Login fehlgeschlagen: ${err?.message || code}` };
+  }
+}
+
+export async function signOutFirebase(cfg: FirebaseConfig): Promise<void> {
+  const ctx = await ensureFirebase(cfg);
+  if (ctx) {
+    await signOut(ctx.auth);
+  }
+}
+
+/**
+ * IndexedDB Local Storage
+ */
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -87,10 +209,18 @@ export async function deleteLocalRoute(id: string): Promise<void> {
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) return { ...DEFAULT_SETTINGS, firebaseConfig: { ...DEFAULT_SETTINGS.firebaseConfig } };
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      firebaseConfig: {
+        ...DEFAULT_SETTINGS.firebaseConfig,
+        ...(parsed.firebaseConfig || {}),
+      },
+    };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, firebaseConfig: { ...DEFAULT_SETTINGS.firebaseConfig } };
   }
 }
 
@@ -98,91 +228,111 @@ export function saveSettings(settings: AppSettings): void {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 }
 
-function getSupabaseClient(settings: AppSettings): SupabaseClient | null {
-  if (!settings.supabaseUrl.trim() || !settings.supabaseAnonKey.trim()) return null;
-  return createClient(settings.supabaseUrl.trim(), settings.supabaseAnonKey.trim());
-}
-
-function toCloudRow(r: SavedRoute) {
+/**
+ * Parse pasted firebaseConfig snippet (JSON or JS object literal from Firebase Console)
+ */
+export function parseFirebaseConfigSnippet(raw: string): Partial<FirebaseConfig> | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const extract = (key: string): string | undefined => {
+    const re = new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`);
+    const m = text.match(re);
+    return m ? m[1].trim() : undefined;
+  };
+  const apiKey = extract('apiKey');
+  const authDomain = extract('authDomain');
+  const projectId = extract('projectId');
+  const storageBucket = extract('storageBucket');
+  const messagingSenderId = extract('messagingSenderId');
+  const appId = extract('appId');
+  if (!apiKey && !projectId) return null;
   return {
-    id: r.id,
-    name: r.name,
-    notes: r.notes,
-    tags: r.tags,
-    favorite: r.favorite,
-    mode: r.mode,
-    preferences: r.preferences,
-    waypoints: r.waypoints,
-    no_go_zones: r.noGoZones,
-    summary: r.summary,
-    created_at: r.createdAt,
-    updated_at: r.updatedAt,
+    apiKey: apiKey || '',
+    authDomain: authDomain || '',
+    projectId: projectId || '',
+    storageBucket: storageBucket || '',
+    messagingSenderId: messagingSenderId || '',
+    appId: appId || '',
   };
 }
 
-function fromCloudRow(row: any): SavedRoute {
-  return {
-    id: row.id,
-    name: row.name,
-    notes: row.notes || '',
-    tags: Array.isArray(row.tags) ? row.tags : [],
-    favorite: Boolean(row.favorite),
-    mode: row.mode || 'roadbike',
-    preferences: row.preferences,
-    waypoints: Array.isArray(row.waypoints) ? row.waypoints : [],
-    noGoZones: Array.isArray(row.no_go_zones) ? row.no_go_zones : [],
-    summary: row.summary,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    syncedAt: new Date().toISOString(),
-  };
+/**
+ * Firestore Cloud Sync (protected per Google User UID under users/{uid}/routes/{id})
+ */
+export async function upsertRouteToCloud(
+  route: SavedRoute,
+  settings: AppSettings,
+  user: CloudUser | null
+): Promise<boolean> {
+  if (!user) return false;
+  const ctx = await ensureFirebase(settings.firebaseConfig);
+  if (!ctx) return false;
+  try {
+    const ref = doc(ctx.db, 'users', user.uid, 'routes', route.id);
+    await setDoc(ref, JSON.parse(JSON.stringify(route)), { merge: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export async function upsertRouteToCloud(route: SavedRoute, settings: AppSettings): Promise<boolean> {
-  const client = getSupabaseClient(settings);
-  if (!client) return false;
-  const { error } = await client.from('apexroute_routes').upsert(toCloudRow(route), { onConflict: 'id' });
-  return !error;
-}
-
-export async function deleteRouteFromCloud(id: string, settings: AppSettings): Promise<boolean> {
-  const client = getSupabaseClient(settings);
-  if (!client) return false;
-  const { error } = await client.from('apexroute_routes').delete().eq('id', id);
-  return !error;
+export async function deleteRouteFromCloud(
+  id: string,
+  settings: AppSettings,
+  user: CloudUser | null
+): Promise<boolean> {
+  if (!user) return false;
+  const ctx = await ensureFirebase(settings.firebaseConfig);
+  if (!ctx) return false;
+  try {
+    const ref = doc(ctx.db, 'users', user.uid, 'routes', id);
+    await deleteDoc(ref);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function syncRoutesWithCloud(
-  settings: AppSettings
+  settings: AppSettings,
+  user: CloudUser | null
 ): Promise<{ ok: boolean; routes: SavedRoute[]; message: string }> {
   const local = await getAllLocalRoutes();
-  const client = getSupabaseClient(settings);
-  if (!client) {
+  if (!isFirebaseConfigured(settings.firebaseConfig)) {
     return {
       ok: false,
       routes: local,
-      message: 'Supabase URL & Anon Key in den Einstellungen eintragen, um Cloud-Sync zu aktivieren.',
+      message: 'Firebase-Konfiguration in den Einstellungen eintragen, um Cloud-Sync zu aktivieren.',
+    };
+  }
+  if (!user) {
+    return {
+      ok: false,
+      routes: local,
+      message: 'Bitte zuerst mit Google anmelden, um deine geschützten Routen zu synchronisieren.',
     };
   }
 
+  const ctx = await ensureFirebase(settings.firebaseConfig);
+  if (!ctx) return { ok: false, routes: local, message: 'Firebase konnte nicht initialisiert werden.' };
+
   try {
-    const { data, error } = await client.from('apexroute_routes').select('*');
-    if (error) {
-      return { ok: false, routes: local, message: `Supabase-Fehler: ${error.message}` };
-    }
+    const colRef = collection(ctx.db, 'users', user.uid, 'routes');
+    const snap = await getDocs(colRef);
 
     const cloudMap = new Map<string, SavedRoute>();
-    for (const row of data || []) {
-      const parsed = fromCloudRow(row);
-      cloudMap.set(parsed.id, parsed);
-    }
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as SavedRoute;
+      if (data && data.id) {
+        cloudMap.set(data.id, data);
+      }
+    });
 
     const localMap = new Map<string, SavedRoute>();
     for (const r of local) localMap.set(r.id, r);
 
     const allIds = new Set([...localMap.keys(), ...cloudMap.keys()]);
     const merged: SavedRoute[] = [];
-    const toUpload: SavedRoute[] = [];
     const nowIso = new Date().toISOString();
 
     for (const id of allIds) {
@@ -191,40 +341,40 @@ export async function syncRoutesWithCloud(
 
       if (loc && !cld) {
         const updated = { ...loc, syncedAt: nowIso };
-        toUpload.push(updated);
-        merged.push(updated);
+        await setDoc(doc(ctx.db, 'users', user.uid, 'routes', id), JSON.parse(JSON.stringify(updated)));
         await saveLocalRoute(updated);
+        merged.push(updated);
       } else if (!loc && cld) {
         const updated = { ...cld, syncedAt: nowIso };
-        merged.push(updated);
         await saveLocalRoute(updated);
+        merged.push(updated);
       } else if (loc && cld) {
         const locTime = new Date(loc.updatedAt).getTime();
         const cldTime = new Date(cld.updatedAt).getTime();
         if (locTime > cldTime) {
           const updated = { ...loc, syncedAt: nowIso };
-          toUpload.push(updated);
-          merged.push(updated);
+          await setDoc(doc(ctx.db, 'users', user.uid, 'routes', id), JSON.parse(JSON.stringify(updated)));
           await saveLocalRoute(updated);
+          merged.push(updated);
         } else {
           const updated = { ...cld, syncedAt: nowIso };
-          merged.push(updated);
           await saveLocalRoute(updated);
+          merged.push(updated);
         }
       }
-    }
-
-    if (toUpload.length > 0) {
-      await client.from('apexroute_routes').upsert(toUpload.map(toCloudRow), { onConflict: 'id' });
     }
 
     merged.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
     return {
       ok: true,
       routes: merged,
-      message: `Cloud-Sync erfolgreich (${merged.length} Routen synchronisiert).`,
+      message: `Firebase Cloud-Sync erfolgreich (${merged.length} Routen synchronisiert).`,
     };
   } catch (err: any) {
-    return { ok: false, routes: local, message: `Sync fehlgeschlagen: ${err?.message || 'Netzwerkfehler'}` };
+    return {
+      ok: false,
+      routes: local,
+      message: `Firebase-Sync fehlgeschlagen: ${err?.message || 'Berechtigung/Regeln prüfen'}`,
+    };
   }
 }

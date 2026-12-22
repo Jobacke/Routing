@@ -138,12 +138,20 @@ export interface SavedRoute {
   syncedAt?: string;
 }
 
+export interface FirebaseConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+}
+
 export interface AppSettings {
   orsApiKey: string;
   tomtomApiKey: string;
   hereApiKey: string;
-  supabaseUrl: string;
-  supabaseAnonKey: string;
+  firebaseConfig: FirebaseConfig;
   wahooClientId: string;
   wahooProxyUrl: string;
   wahooAccessToken: string;
@@ -304,8 +312,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   orsApiKey: '',
   tomtomApiKey: '',
   hereApiKey: '',
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  firebaseConfig: {
+    apiKey: '',
+    authDomain: '',
+    projectId: '',
+    storageBucket: '',
+    messagingSenderId: '',
+    appId: '',
+  },
   wahooClientId: '',
   wahooProxyUrl: '',
   wahooAccessToken: '',

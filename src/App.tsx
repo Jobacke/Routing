@@ -50,12 +50,17 @@ import { calculateRoute } from './services/routing';
 import { scanRouteHazards } from './services/hazards';
 import { parseShareableRouteHash } from './services/exporters';
 import {
+  CloudUser,
   deleteLocalRoute,
   deleteRouteFromCloud,
   getAllLocalRoutes,
+  isFirebaseConfigured,
   loadSettings,
   saveLocalRoute,
   saveSettings,
+  signInWithGoogleFirebase,
+  signOutFirebase,
+  subscribeFirebaseAuth,
   syncRoutesWithCloud,
   upsertRouteToCloud,
 } from './services/storage';
@@ -151,6 +156,7 @@ export const App: React.FC = () => {
   const [savedSearch, setSavedSearch] = useState('');
   const [hazardFilter, setHazardFilter] = useState<'all' | 'critical' | 'poi'>('all');
   const [syncBusy, setSyncBusy] = useState(false);
+  const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const routeCalcSeqRef = useRef(0);
@@ -182,14 +188,31 @@ export const App: React.FC = () => {
     }
   }, [showToast]);
 
-  // Auto-sync with Supabase on startup if configured
+  // Subscribe to Firebase Google Auth state when Firebase is configured
   useEffect(() => {
-    if (settings.supabaseUrl && settings.supabaseAnonKey) {
-      syncRoutesWithCloud(settings).then((res) => {
+    let unsub: (() => void) | null = null;
+    let active = true;
+    subscribeFirebaseAuth(settings.firebaseConfig, (user) => {
+      if (!active) return;
+      setCloudUser(user);
+    }).then((fn) => {
+      if (!active) fn();
+      else unsub = fn;
+    });
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, [settings.firebaseConfig]);
+
+  // Auto-sync with Firebase Firestore once signed in with Google
+  useEffect(() => {
+    if (cloudUser && isFirebaseConfigured(settings.firebaseConfig)) {
+      syncRoutesWithCloud(settings, cloudUser).then((res) => {
         if (res.ok) setSavedRoutes(res.routes);
       });
     }
-  }, [settings.supabaseUrl, settings.supabaseAnonKey]);
+  }, [cloudUser, settings]);
 
   // Debounced place search
   useEffect(() => {
@@ -402,8 +425,8 @@ export const App: React.FC = () => {
     setEditingRouteId(id);
 
     let cloudSynced = false;
-    if (settings.supabaseUrl && settings.supabaseAnonKey) {
-      cloudSynced = await upsertRouteToCloud(record, settings);
+    if (cloudUser && isFirebaseConfigured(settings.firebaseConfig)) {
+      cloudSynced = await upsertRouteToCloud(record, settings, cloudUser);
       if (cloudSynced) {
         record.syncedAt = new Date().toISOString();
         await saveLocalRoute(record);
@@ -412,7 +435,7 @@ export const App: React.FC = () => {
 
     const updatedList = await getAllLocalRoutes();
     setSavedRoutes(updatedList);
-    showToast(cloudSynced ? 'Route lokal & in Supabase Cloud gespeichert' : 'Route lokal gespeichert');
+    showToast(cloudSynced ? 'Route lokal & in Firebase Cloud gespeichert' : 'Route lokal gespeichert');
   };
 
   const handleLoadSavedRoute = (r: SavedRoute) => {
@@ -429,8 +452,8 @@ export const App: React.FC = () => {
 
   const handleDeleteSavedRoute = async (id: string) => {
     await deleteLocalRoute(id);
-    if (settings.supabaseUrl && settings.supabaseAnonKey) {
-      await deleteRouteFromCloud(id, settings);
+    if (cloudUser && isFirebaseConfigured(settings.firebaseConfig)) {
+      await deleteRouteFromCloud(id, settings, cloudUser);
     }
     if (editingRouteId === id) setEditingRouteId(null);
     setSavedRoutes(await getAllLocalRoutes());
@@ -440,8 +463,8 @@ export const App: React.FC = () => {
   const handleToggleFavorite = async (r: SavedRoute) => {
     const updated: SavedRoute = { ...r, favorite: !r.favorite, updatedAt: new Date().toISOString() };
     await saveLocalRoute(updated);
-    if (settings.supabaseUrl && settings.supabaseAnonKey) {
-      await upsertRouteToCloud(updated, settings);
+    if (cloudUser && isFirebaseConfigured(settings.firebaseConfig)) {
+      await upsertRouteToCloud(updated, settings, cloudUser);
     }
     setSavedRoutes(await getAllLocalRoutes());
   };
@@ -467,9 +490,26 @@ export const App: React.FC = () => {
     setSidebarTab('plan');
   };
 
+  const handleGoogleLogin = async (overrideSettings?: AppSettings) => {
+    const target = overrideSettings || settings;
+    const res = await signInWithGoogleFirebase(target.firebaseConfig);
+    showToast(res.message);
+    if (res.ok && res.user) {
+      setCloudUser(res.user);
+      const synced = await syncRoutesWithCloud(target, res.user);
+      setSavedRoutes(synced.routes);
+    }
+  };
+
+  const handleGoogleLogout = async () => {
+    await signOutFirebase(settings.firebaseConfig);
+    setCloudUser(null);
+    showToast('Abgemeldet');
+  };
+
   const handleSyncCloud = async () => {
     setSyncBusy(true);
-    const res = await syncRoutesWithCloud(settings);
+    const res = await syncRoutesWithCloud(settings, cloudUser);
     setSavedRoutes(res.routes);
     setSyncBusy(false);
     showToast(res.message);
@@ -525,7 +565,7 @@ export const App: React.FC = () => {
   }, [savedRoutes, savedFilterMode, savedSearch]);
 
   const currentSubProfiles = useMemo(() => SUB_PROFILES.filter((p) => p.mode === mode), [mode]);
-  const cloudConfigured = Boolean(settings.supabaseUrl.trim() && settings.supabaseAnonKey.trim());
+  const cloudConfigured = isFirebaseConfigured(settings.firebaseConfig);
 
   return (
     <div className="app-shell">
@@ -535,8 +575,8 @@ export const App: React.FC = () => {
           <button className="btn btn-icon mobile-menu-btn" onClick={() => setSidebarOpen((o) => !o)} aria-label="Menü">
             <Menu size={16} />
           </button>
-          <div className="brand-logo">
-            <Compass size={17} />
+          <div className="brand-logo" style={{ padding: 0, overflow: 'hidden', background: '#181c22' }}>
+            <img src="/icons/icon-192.png" alt="ApexRoute" style={{ width: 30, height: 30, display: 'block' }} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -572,17 +612,31 @@ export const App: React.FC = () => {
         <div className="topbar-actions">
           <button
             className="btn"
-            onClick={cloudConfigured ? handleSyncCloud : () => setShowSettingsModal(true)}
-            title={cloudConfigured ? 'Mit Supabase synchronisieren' : 'Cloud-Sync einrichten'}
+            onClick={
+              cloudUser
+                ? handleSyncCloud
+                : cloudConfigured
+                  ? () => handleGoogleLogin()
+                  : () => setShowSettingsModal(true)
+            }
+            title={
+              cloudUser
+                ? `Angemeldet als ${cloudUser.displayName || cloudUser.email} – klicken zum Synchronisieren`
+                : cloudConfigured
+                  ? 'Mit Google anmelden (Firebase Cloud-Sync)'
+                  : 'Firebase & Google-Login einrichten'
+            }
           >
             {syncBusy ? (
               <Loader2 size={14} className="spin" />
-            ) : cloudConfigured ? (
+            ) : cloudUser ? (
               <Cloud size={14} color="#34d399" />
             ) : (
-              <CloudOff size={14} color="#94a3b8" />
+              <CloudOff size={14} color={cloudConfigured ? '#fb923c' : '#94a3b8'} />
             )}
-            <span className="brand-subtitle">{cloudConfigured ? 'Cloud Sync' : 'Lokal'}</span>
+            <span className="brand-subtitle">
+              {cloudUser ? 'Firebase Sync' : cloudConfigured ? 'Google Login' : 'Lokal'}
+            </span>
           </button>
 
           <button
@@ -1180,7 +1234,12 @@ export const App: React.FC = () => {
           {settings.tomtomApiKey ? ' + TomTom Live' : ''}
         </div>
         <div className="mono">
-          {cloudConfigured ? '☁️ Supabase Cloud aktiv' : '💾 IndexedDB Lokal'} · GPX · TCX · FIT · Wahoo ELEMNT
+          {cloudUser
+            ? `🔒 Firebase Cloud (${cloudUser.displayName || cloudUser.email})`
+            : cloudConfigured
+              ? '🔒 Firebase bereit (Google-Login)'
+              : '💾 IndexedDB Lokal'}{' '}
+          · GPX · TCX · FIT · Wahoo ELEMNT
         </div>
       </footer>
 
@@ -1201,15 +1260,18 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Settings / Supabase / APIs Modal */}
+      {/* Settings / Firebase / APIs Modal */}
       {showSettingsModal && (
         <SettingsModal
           settings={settings}
+          cloudUser={cloudUser}
           onSave={(next) => {
             setSettings(next);
             saveSettings(next);
             showToast('Einstellungen gespeichert');
           }}
+          onGoogleLogin={handleGoogleLogin}
+          onGoogleLogout={handleGoogleLogout}
           onSyncNow={handleSyncCloud}
           onClose={() => setShowSettingsModal(false)}
         />

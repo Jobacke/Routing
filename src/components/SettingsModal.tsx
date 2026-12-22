@@ -1,36 +1,73 @@
 import React, { useState } from 'react';
 import { AppSettings } from '../types';
-import { SUPABASE_SCHEMA_SQL } from '../services/storage';
-import { Check, Cloud, Copy, Key, Radio, Save, X } from 'lucide-react';
+import {
+  CloudUser,
+  FIREBASE_RULES_SNIPPET,
+  isFirebaseConfigured,
+  parseFirebaseConfigSnippet,
+} from '../services/storage';
+import { Check, Cloud, Copy, Key, LogIn, LogOut, Radio, Save, ShieldCheck, X } from 'lucide-react';
 
 interface SettingsModalProps {
   settings: AppSettings;
+  cloudUser: CloudUser | null;
   onSave: (next: AppSettings) => void;
+  onGoogleLogin: (settingsOverride?: AppSettings) => Promise<void>;
+  onGoogleLogout: () => Promise<void>;
   onSyncNow: () => Promise<void>;
   onClose: () => void;
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, onSyncNow, onClose }) => {
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  settings,
+  cloudUser,
+  onSave,
+  onGoogleLogin,
+  onGoogleLogout,
+  onSyncNow,
+  onClose,
+}) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [tab, setTab] = useState<'cloud' | 'apis' | 'wahoo'>('cloud');
-  const [copiedSql, setCopiedSql] = useState(false);
+  const [pasteBox, setPasteBox] = useState('');
+  const [pasteMsg, setPasteMsg] = useState<string | null>(null);
+  const [copiedRules, setCopiedRules] = useState(false);
 
   const handleSave = () => {
     onSave(draft);
     onClose();
   };
 
-  const handleCopySql = async () => {
-    await navigator.clipboard.writeText(SUPABASE_SCHEMA_SQL);
-    setCopiedSql(true);
-    setTimeout(() => setCopiedSql(false), 2000);
+  const handleParsePaste = () => {
+    const parsed = parseFirebaseConfigSnippet(pasteBox);
+    if (!parsed) {
+      setPasteMsg('Kein gültiger firebaseConfig-Block erkannt (apiKey / projectId fehlen).');
+      return;
+    }
+    setDraft((cur) => ({
+      ...cur,
+      firebaseConfig: {
+        ...cur.firebaseConfig,
+        ...parsed,
+      },
+    }));
+    setPasteBox('');
+    setPasteMsg('firebaseConfig erfolgreich übernommen! Jetzt unten speichern & mit Google anmelden.');
   };
+
+  const handleCopyRules = async () => {
+    await navigator.clipboard.writeText(FIREBASE_RULES_SNIPPET);
+    setCopiedRules(true);
+    setTimeout(() => setCopiedRules(false), 2000);
+  };
+
+  const fbReady = isFirebaseConfigured(draft.firebaseConfig);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <strong style={{ fontSize: 15 }}>Einstellungen, Cloud-Sync &amp; APIs</strong>
+          <strong style={{ fontSize: 15 }}>Einstellungen, Firebase Cloud &amp; APIs</strong>
           <button className="icon-btn" onClick={onClose}>
             <X size={18} />
           </button>
@@ -38,7 +75,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, 
 
         <div className="sidebar-tabs">
           <button className={`sidebar-tab ${tab === 'cloud' ? 'active' : ''}`} onClick={() => setTab('cloud')}>
-            <Cloud size={14} /> Supabase Cloud
+            <Cloud size={14} /> Firebase + Google
           </button>
           <button className={`sidebar-tab ${tab === 'apis' ? 'active' : ''}`} onClick={() => setTab('apis')}>
             <Key size={14} /> Routing &amp; Traffic
@@ -51,44 +88,130 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, 
         <div className="modal-body">
           {tab === 'cloud' && (
             <>
-              <div style={{ fontSize: 12.5, color: '#cbd5e1', lineHeight: 1.5 }}>
-                Alle Routen werden immer sofort lokal im Browser (IndexedDB) gespeichert. Mit einem kostenlosen{' '}
-                <strong>Supabase</strong>-Projekt synchronisieren deine Routen automatisch zwischen Rechner, iPhone &amp; iPad.
+              {/* Google Auth Status Banner */}
+              <div
+                className="card"
+                style={{
+                  borderColor: cloudUser ? 'rgba(34,197,94,0.4)' : 'rgba(249,115,22,0.35)',
+                  background: cloudUser ? 'rgba(34,197,94,0.08)' : 'rgba(249,115,22,0.06)',
+                }}
+              >
+                <div className="card-header">
+                  <div className="card-title" style={{ color: cloudUser ? '#86efac' : '#fdba74' }}>
+                    <ShieldCheck size={14} />
+                    {cloudUser
+                      ? `Geschützt angemeldet: ${cloudUser.displayName || cloudUser.email}`
+                      : 'Google-Login Schutz (Firestore)'}
+                  </div>
+                  {cloudUser ? (
+                    <button className="btn btn-sm btn-danger" onClick={onGoogleLogout}>
+                      <LogOut size={12} /> Abmelden
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={!fbReady}
+                      onClick={async () => {
+                        onSave(draft);
+                        await onGoogleLogin(draft);
+                      }}
+                    >
+                      <LogIn size={12} /> Mit Google anmelden
+                    </button>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: '#cbd5e1', lineHeight: 1.45 }}>
+                  Deine Routen liegen in Firestore unter <code>users/&#123;uid&#125;/routes</code> und sind durch deinen
+                  Google-Login geschützt. Denke daran, in der Firebase Console unter{' '}
+                  <strong>Authentication → Settings → Authorized domains</strong> die Domain{' '}
+                  <code>routing.vjbackhaus.de</code> einzutragen.
+                </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <label style={{ fontSize: 12, color: '#94a3b8' }}>
-                  Supabase Project URL
-                  <input
-                    className="input"
-                    style={{ marginTop: 4 }}
-                    placeholder="https://xyzcompany.supabase.co"
-                    value={draft.supabaseUrl}
-                    onChange={(e) => setDraft({ ...draft, supabaseUrl: e.target.value })}
-                  />
-                </label>
-                <label style={{ fontSize: 12, color: '#94a3b8' }}>
-                  Supabase Anon / Publishable Key
+              {/* Quick Paste Box */}
+              <div className="card">
+                <div className="card-title">Schnell-Import: firebaseConfig einfügen</div>
+                <textarea
+                  className="input mono"
+                  rows={3}
+                  style={{ fontSize: 11.5 }}
+                  placeholder='Einfach den kompletten Block const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "..." }; aus der Firebase Console hier einfügen…'
+                  value={pasteBox}
+                  onChange={(e) => setPasteBox(e.target.value)}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <span style={{ fontSize: 11.5, color: pasteMsg?.includes('erfolgreich') ? '#86efac' : '#fca5a5' }}>
+                    {pasteMsg || 'Automatische Erkennung aller 6 Firebase-Felder'}
+                  </span>
+                  <button className="btn btn-sm" onClick={handleParsePaste} disabled={!pasteBox.trim()}>
+                    Übernehmen
+                  </button>
+                </div>
+              </div>
+
+              {/* Individual Fields */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <label style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  API Key *
                   <input
                     className="input"
                     type="password"
-                    style={{ marginTop: 4 }}
-                    placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                    value={draft.supabaseAnonKey}
-                    onChange={(e) => setDraft({ ...draft, supabaseAnonKey: e.target.value })}
+                    style={{ marginTop: 3 }}
+                    placeholder="AIzaSy..."
+                    value={draft.firebaseConfig.apiKey}
+                    onChange={(e) =>
+                      setDraft({ ...draft, firebaseConfig: { ...draft.firebaseConfig, apiKey: e.target.value } })
+                    }
+                  />
+                </label>
+                <label style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  Auth Domain *
+                  <input
+                    className="input"
+                    style={{ marginTop: 3 }}
+                    placeholder="dein-projekt.firebaseapp.com"
+                    value={draft.firebaseConfig.authDomain}
+                    onChange={(e) =>
+                      setDraft({ ...draft, firebaseConfig: { ...draft.firebaseConfig, authDomain: e.target.value } })
+                    }
+                  />
+                </label>
+                <label style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  Project ID *
+                  <input
+                    className="input"
+                    style={{ marginTop: 3 }}
+                    placeholder="dein-projekt-id"
+                    value={draft.firebaseConfig.projectId}
+                    onChange={(e) =>
+                      setDraft({ ...draft, firebaseConfig: { ...draft.firebaseConfig, projectId: e.target.value } })
+                    }
+                  />
+                </label>
+                <label style={{ fontSize: 11.5, color: '#94a3b8' }}>
+                  App ID
+                  <input
+                    className="input"
+                    style={{ marginTop: 3 }}
+                    placeholder="1:123456:web:abcdef"
+                    value={draft.firebaseConfig.appId}
+                    onChange={(e) =>
+                      setDraft({ ...draft, firebaseConfig: { ...draft.firebaseConfig, appId: e.target.value } })
+                    }
                   />
                 </label>
               </div>
 
+              {/* Firestore Security Rules */}
               <div className="card">
                 <div className="card-header">
-                  <div className="card-title">1-Klick SQL-Schema für Supabase</div>
-                  <button className="btn btn-sm" onClick={handleCopySql}>
-                    {copiedSql ? <Check size={13} color="#22c55e" /> : <Copy size={13} />}
-                    {copiedSql ? 'Kopiert' : 'SQL kopieren'}
+                  <div className="card-title">Firestore Security Rules (nur dein Google-Konto)</div>
+                  <button className="btn btn-sm" onClick={handleCopyRules}>
+                    {copiedRules ? <Check size={13} color="#22c55e" /> : <Copy size={13} />}
+                    {copiedRules ? 'Kopiert' : 'Rules kopieren'}
                   </button>
                 </div>
-                <pre className="code-block">{SUPABASE_SCHEMA_SQL}</pre>
+                <pre className="code-block">{FIREBASE_RULES_SNIPPET}</pre>
               </div>
             </>
           )}
@@ -181,7 +304,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, 
               </label>
 
               <label style={{ fontSize: 12, color: '#94a3b8' }}>
-                Optionaler CORS-Proxy (z. B. Cloudflare Worker / Supabase Edge Function)
+                Optionaler CORS-Proxy (z. B. Cloudflare Worker / Firebase Function)
                 <input
                   className="input"
                   style={{ marginTop: 4 }}
@@ -194,7 +317,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ settings, onSave, 
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-            {tab === 'cloud' ? (
+            {tab === 'cloud' && cloudUser ? (
               <button
                 className="btn"
                 onClick={async () => {

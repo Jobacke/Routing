@@ -1,6 +1,6 @@
-# ApexRoute (`v1.0.0`)
+# ApexRoute (`v1.1.0`)
 
-Präzise Routenplanung für **Rennrad**, **Motorrad** und **Auto** mit Live-Baustellen-/Sperrungs-Check, 1-Klick-Umleitungen (No-Go-Zonen), interaktivem Höhenprofil, Supabase Cloud-Sync sowie GPX/TCX/FIT-Export & Wahoo ELEMNT Integration.
+Präzise Routenplanung für **Rennrad**, **Motorrad** und **Auto** mit Live-Baustellen-/Sperrungs-Check, 1-Klick-Umleitungen (No-Go-Zonen), interaktivem Höhenprofil, **Firebase Firestore + Google-Login Cloud-Sync** sowie GPX/TCX/FIT-Export & Wahoo ELEMNT Integration.
 
 ## Features
 
@@ -18,7 +18,7 @@ Präzise Routenplanung für **Rennrad**, **Motorrad** und **Auto** mit Live-Baus
   - **Direktlinks:** Google Maps, Apple Maps, Kurviger.de.
 - **Dauerhafte Speicherung & Cloud-Sync:**
   - Sofort nutzbar per **IndexedDB** (inkl. JSON-Backup/Import).
-  - **Supabase Cloud-Sync** für automatische Synchronisation zwischen Desktop & iPhone (SQL-Schema direkt in den Einstellungen kopierbar).
+  - **Firebase Firestore + Google-Login:** Geschützte Synchronisation unter `users/{uid}/routes` zwischen Desktop & iPhone (bequem in den Einstellungen per `firebaseConfig`-Einfügen konfigurierbar; passende Firestore Security Rules direkt kopierbar).
 
 ## GitHub Pages & Custom Domain (CNAME)
 
