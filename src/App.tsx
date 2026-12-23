@@ -793,7 +793,7 @@ export const App: React.FC = () => {
             <Menu size={16} />
           </button>
           <div className="brand-logo" style={{ padding: 0, overflow: 'hidden', background: '#181c22' }}>
-            <img src="./icons/icon-192.png" alt="ApexRoute" style={{ width: 30, height: 30, display: 'block' }} />
+            <img src="./icons/icon-192.png?v=2" alt="ApexRoute" style={{ width: 30, height: 30, display: 'block' }} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
