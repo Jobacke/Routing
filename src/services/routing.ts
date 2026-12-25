@@ -214,15 +214,32 @@ function analyzePoints(
   const profileMeta = SUB_PROFILES.find((p) => p.id === prefs.subProfile) ?? SUB_PROFILES[0];
   const speedKmh = prefs.customAvgSpeedKmh ?? profileMeta.defaultSpeedKmh;
   const distKm = totalDist / 1000;
+  const curvinessScore = distKm > 0.2 ? Math.round((totalTurnAngle / distKm) * 10) / 10 : 0;
 
   let durationSeconds = engineDurationSec ?? 0;
-  if (prefs.customAvgSpeedKmh || !durationSeconds || prefs.mode === 'roadbike') {
-    // Include climbing penalty for cycling (100m gain ~ +4 min)
-    const climbPenaltySec = prefs.mode === 'roadbike' ? (totalGain / 100) * 240 : 0;
-    durationSeconds = Math.round((distKm / Math.max(8, speedKmh)) * 3600 + climbPenaltySec);
-  }
+  // BRouter 'moped' & 'fastbike-*' return Mofa/bicycle travel times (~18-25 km/h),
+  // which are unrealistic for Auto ("Landschaftlich") and Motorrad ("Kurvenreich" / "Extra Kurvig").
+  const usesSlowProxyProfile =
+    prefs.mode !== 'roadbike' &&
+    (profileMeta.brouterProfile === 'moped' || profileMeta.brouterProfile.startsWith('fastbike'));
+  const impliedKmh = durationSeconds > 0 ? distKm / (durationSeconds / 3600) : 0;
+  const engineTimeUnrealistic = prefs.mode !== 'roadbike' && distKm > 3 && impliedKmh > 0 && impliedKmh < 32;
 
-  const curvinessScore = distKm > 0.2 ? Math.round((totalTurnAngle / distKm) * 10) / 10 : 0;
+  if (
+    prefs.customAvgSpeedKmh ||
+    !durationSeconds ||
+    prefs.mode === 'roadbike' ||
+    usesSlowProxyProfile ||
+    engineTimeUnrealistic
+  ) {
+    // Include climbing penalty for cycling (100m gain ~ +4 min) and realistic curve adjustment for car/moto
+    const climbPenaltySec = prefs.mode === 'roadbike' ? (totalGain / 100) * 240 : 0;
+    const curveFactor =
+      prefs.mode !== 'roadbike' && !prefs.customAvgSpeedKmh
+        ? 1 + Math.min(0.22, (curvinessScore / 120) * 0.22)
+        : 1;
+    durationSeconds = Math.round((distKm / Math.max(8, speedKmh)) * 3600 * curveFactor + climbPenaltySec);
+  }
 
   const surfaceStats: SurfaceStats = surfaceStatsOverride ?? {
     asphaltPct: prefs.avoidUnpaved ? 92 : 78,

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apexroute-v1.1.22';
+const CACHE_NAME = 'apexroute-v1.1.23';
 const CORE_ASSETS = [
   '/',
   '/index.html',
